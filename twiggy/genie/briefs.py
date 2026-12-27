@@ -40,6 +40,7 @@ def brief_result(tool: str, r: dict) -> str:
             lines = [f"{r['total_matching_dishes']} safe dishes match. {r['hidden_as_unsafe']} hidden as unsafe."]
             for place in r["restaurants"]:
                 lines += [_restaurant(place)] + ["  " + _dish(d) for d in place["matching_dishes"]]
+            lines += [f"Closest: {_dish(d)} | at {d['restaurant_name']} | {d['different']}" for d in r["closest"]]
             return "\n".join(lines + r["notes"])
         case "get_menu":
             return "\n".join([_restaurant(r["restaurant"])] + ["  " + _dish(d) for d in r["dishes"]] + r["notes"])

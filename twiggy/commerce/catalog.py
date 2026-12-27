@@ -1,7 +1,9 @@
 """Finding restaurants and dishes."""
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -102,6 +104,55 @@ def search(db: Session, address: Address, f: Filters, rules: safety.Rules) -> tu
     found = [m for m in city_dishes(db, address) if matches(m, f)]
     safe = [m for m in found if not safety.problems(m.dish, rules)]
     return rank(safe, f), len(found) - len(safe)
+
+
+def closest(db: Session, address: Address, f: Filters, rules: safety.Rules) -> list[tuple[Match, str]]:
+    """When nothing fits, the nearest real dishes, each with what is different about it.
+
+    Bends one condition at a time, and never diet or allergies: those are not preferences.
+    """
+    f = understand(f)
+    safe = [m for m in city_dishes(db, address) if not safety.problems(m.dish, rules)]
+    options: list[tuple[Match, str]] = []
+
+    def bend(change: dict, nearest: Callable[[Match], Any], different: Callable[[Match], str]) -> None:
+        found = [m for m in safe if matches(m, replace(f, **change))]
+        if found:
+            best = min(found, key=lambda m: (nearest(m), -m.dish.rating, m.dish.id))
+            options.append((best, different(best)))
+
+    if f.max_price is not None:
+        bend({"max_price": None}, lambda m: m.dish.price, lambda m: f"₹{m.dish.price - f.max_price} over the price limit")
+    if f.max_eta_minutes is not None:
+        bend({"max_eta_minutes": None}, lambda m: m.eta_minutes,
+             lambda m: f"{m.eta_minutes - f.max_eta_minutes} minutes later than asked")
+    if f.min_spice is not None or f.max_spice is not None:
+        wanted = f.min_spice if f.min_spice is not None else f.max_spice
+        bend({"min_spice": None, "max_spice": None}, lambda m: abs(m.dish.spice_level - wanted),
+             lambda m: f"spice level {m.dish.spice_level} instead of {wanted}")
+    if f.min_rating is not None:
+        bend({"min_rating": None}, lambda m: -m.restaurant.rating, lambda m: f"restaurant rated {m.restaurant.rating}")
+    if f.query:
+        words = _words(f.query)
+
+        def likeness(m: Match) -> int:
+            # The last word names the dish, so for "chicken biryani" a Veg Biryani is closer than Kung Pao Chicken.
+            return sum(place for place, w in enumerate(words, 1) if w in m.dish.name.lower())
+
+        bend({"query": None}, lambda m: -likeness(m), lambda m: f"it is {m.dish.name}, not {f.query}")
+        if options and not likeness(options[-1][0]):
+            options.pop()  # nothing alike: fall through to the same kind of kitchen
+    if not options and (f.query or f.cuisine):
+        kitchens = {m.restaurant.cuisine for m in city_dishes(db, address) if matches(m, f)} | {f.cuisine}
+        # Same kind of kitchen first, and a sweet is never a stand-in for a meal.
+        other_food = {"query": None, "cuisine": None}
+        nearest = lambda m: (m.restaurant.cuisine not in kitchens, m.restaurant.cuisine == "Desserts")  # noqa: E731
+        what = lambda m: f"it is {m.dish.name} from a {m.restaurant.cuisine} restaurant"  # noqa: E731
+        bend(other_food, nearest, what)
+        if not options:
+            bend(other_food | {"max_price": None, "max_eta_minutes": None}, lambda m: (nearest(m), m.dish.price),
+                 lambda m: f"{what(m)}, ₹{m.dish.price}, in {m.eta_minutes} minutes")
+    return options[:3]
 
 
 def get_restaurant(db: Session, restaurant_id: str) -> Restaurant:

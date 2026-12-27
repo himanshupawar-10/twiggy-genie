@@ -49,10 +49,18 @@ class RestaurantMatch(RestaurantView):
     matching_dish_count: int
 
 
+class ClosestDish(DishView):
+    restaurant_id: str
+    restaurant_name: str
+    different: str = Field(description="How this differs from what was asked. Always tell the user")
+
+
 class SearchResult(BaseModel):
     restaurants: list[RestaurantMatch]
     total_matching_dishes: int
     hidden_as_unsafe: int = Field(description="Dishes that matched but break the user's diet or allergies")
+    closest: list[ClosestDish] = Field(
+        description="Only when nothing matches: nearby options, safe for the user, that miss one condition")
     notes: list[str] = Field(description="Things to tell the user or take into account")
 
 
@@ -219,6 +227,7 @@ def search(user_id: str, filters: Filters, *, avoid: list[str] = (), diet: str |
         if filters.query:
             closed = db.scalars(select(Restaurant).where(Restaurant.city == address.city, ~Restaurant.is_open))
             notes += [f"{r.name} is closed right now." for r in closed if filters.query.lower() in r.name.lower()]
+        near = [] if found else catalog.closest(db, address, filters, rules)
         if not found:
             notes.append(f"Nothing safe in {address.city} matches all of this. Say so plainly and offer an alternative; "
                          "do not order something different without asking.")
@@ -226,7 +235,9 @@ def search(user_id: str, filters: Filters, *, avoid: list[str] = (), diet: str |
             restaurants=[RestaurantMatch(**_restaurant(ms[0].restaurant, ms[0].km), matching_dish_count=len(ms),
                                          matching_dishes=[DishView(**_dish(m.dish, m.eta_minutes)) for m in ms[:3]])
                          for ms in list(by_restaurant.values())[:max(1, min(limit, 10))]],
-            total_matching_dishes=len(found), hidden_as_unsafe=hidden, notes=notes)
+            total_matching_dishes=len(found), hidden_as_unsafe=hidden, notes=notes,
+            closest=[ClosestDish(**_dish(m.dish, m.eta_minutes), restaurant_id=m.restaurant.id,
+                                 restaurant_name=m.restaurant.name, different=different) for m, different in near])
 
 
 def menu(user_id: str, restaurant_id: str) -> MenuResult:
