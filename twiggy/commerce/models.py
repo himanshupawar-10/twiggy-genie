@@ -1,0 +1,143 @@
+"""Database tables. Only the commerce module reads or writes these."""
+
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from twiggy.db import Base
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+def new_id() -> str:
+    return uuid4().hex
+
+
+class Restaurant(Base):
+    __tablename__ = "restaurants"
+
+    id: Mapped[str] = mapped_column(String(10), primary_key=True)
+    name: Mapped[str]
+    city: Mapped[str] = mapped_column(index=True)
+    cuisine: Mapped[str]
+    # Written by the restaurant, so never trusted and never sent to an AI. See safety.py.
+    raw_description: Mapped[str]
+    lat: Mapped[float]
+    lng: Mapped[float]
+    rating: Mapped[float]
+    open_hours: Mapped[str]
+    is_open: Mapped[bool]
+    price_band: Mapped[int]
+    dishes: Mapped[list["Dish"]] = relationship(back_populates="restaurant", order_by="Dish.id")
+
+
+class Dish(Base):
+    __tablename__ = "dishes"
+
+    id: Mapped[str] = mapped_column(String(10), primary_key=True)
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"), index=True)
+    name: Mapped[str]
+    veg_type: Mapped[str]
+    jain_friendly: Mapped[bool]
+    spice_level: Mapped[int]
+    allergens: Mapped[list[str]] = mapped_column(JSON)
+    price: Mapped[int]
+    prep_minutes: Mapped[int]
+    rating: Mapped[float]
+    restaurant: Mapped[Restaurant] = relationship(back_populates="dishes")
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    name: Mapped[str]
+    email: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str | None]
+    diet: Mapped[str] = mapped_column(default="nonveg")
+    allergens: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Allergies the dataset has no label for (fish, sesame...). We warn about these.
+    other_allergies: Mapped[list[str]] = mapped_column(JSON, default=list)
+    budget: Mapped[int | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Address(Base):
+    __tablename__ = "addresses"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    label: Mapped[str]
+    line: Mapped[str]
+    city: Mapped[str]
+    lat: Mapped[float]
+    lng: Mapped[float]
+    is_default: Mapped[bool] = mapped_column(default=False)
+
+
+class Token(Base):
+    """A login session or an app token. Only a SHA-256 of the token is stored."""
+
+    __tablename__ = "tokens"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(unique=True)
+    kind: Mapped[str]  # "session" for the website, "app" for outside AI apps and tests
+    name: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Cart(Base):
+    """Each user has exactly one cart. It holds dishes from one restaurant at a time."""
+
+    __tablename__ = "carts"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), unique=True)
+    # Extra rules said in chat for this order only. They can only make things stricter.
+    extra_allergens: Mapped[list[str]] = mapped_column(JSON, default=list)
+    extra_other_allergies: Mapped[list[str]] = mapped_column(JSON, default=list)
+    extra_diets: Mapped[list[str]] = mapped_column(JSON, default=list)
+    max_total: Mapped[int | None]
+    items: Mapped[list["CartItem"]] = relationship(
+        back_populates="cart", cascade="all, delete-orphan", order_by="CartItem.created_at")
+
+
+class CartItem(Base):
+    __tablename__ = "cart_items"
+    __table_args__ = (UniqueConstraint("cart_id", "dish_id", "member_id",
+                                       postgresql_nulls_not_distinct=True),)
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    cart_id: Mapped[str] = mapped_column(ForeignKey("carts.id"), index=True)
+    dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"))
+    quantity: Mapped[int]
+    member_id: Mapped[str | None]  # set when a friend added it in a group order
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    cart: Mapped[Cart] = relationship(back_populates="items")
+    dish: Mapped[Dish] = relationship()
+
+
+class Order(Base):
+    """Items, prices and address are copied in, so later menu changes never rewrite history."""
+
+    __tablename__ = "orders"
+    __table_args__ = (Index("ix_orders_user_placed", "user_id", "placed_at"),)
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
+    items: Mapped[list[dict]] = mapped_column(JSON)
+    address: Mapped[dict] = mapped_column(JSON)
+    total: Mapped[int]
+    eta_minutes: Mapped[int]
+    placed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    restaurant: Mapped[Restaurant] = relationship()

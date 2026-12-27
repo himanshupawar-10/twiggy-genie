@@ -1,0 +1,24 @@
+"""Every test run gets its own real Postgres, thrown away at the end."""
+
+import os
+import tempfile
+
+import pgserver
+import pytest
+
+_server = pgserver.get_server(tempfile.mkdtemp(prefix="twiggy-test-"))
+os.environ["DATABASE_URL"] = _server.get_uri()
+for name in ("AZURE_OPENAI_API_KEY", "AZURE_OPENAI_BASE_URL"):
+    os.environ[name] = ""  # tests never spend money
+
+from twiggy.setup_db import setup  # noqa: E402
+
+
+@pytest.fixture(scope="session", autouse=True)
+def database():
+    counts = setup()
+    yield counts
+    from twiggy.db import engine
+
+    engine().dispose()
+    _server.cleanup()
