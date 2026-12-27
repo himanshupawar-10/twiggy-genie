@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from anyio.to_thread import run_sync
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
@@ -11,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 
 from twiggy.commerce import cart as carts
-from twiggy.commerce import groups, safety, service, users
+from twiggy.commerce import apps, groups, safety, service, users
 from twiggy.commerce.geo import AREAS
 from twiggy.commerce.models import User
 from twiggy.config import settings
@@ -141,8 +142,10 @@ def update_address(body: AddressIn, user_id: UserId) -> None:
 @router.get("/me/tokens")
 def list_tokens(user_id: UserId) -> list[dict]:
     with transaction() as db:
-        return [{"id": t.id, "name": t.name, "created_at": t.created_at, "expires_at": t.expires_at}
-                for t in users.app_tokens(db, db.get(User, user_id))]
+        user = db.get(User, user_id)
+        return ([{"id": g.id, "name": g.token.name, "signed_in": True, "expires_at": g.expires_at} for g in apps.grants(db, user)]
+                + [{"id": t.id, "name": t.name, "signed_in": False, "expires_at": t.expires_at}
+                   for t in users.app_tokens(db, user)])
 
 
 class TokenIn(BaseModel):
@@ -159,7 +162,12 @@ def create_token(body: TokenIn, user_id: UserId) -> dict[str, str]:
 @router.delete("/me/tokens/{token_id}", status_code=204)
 def revoke_token(token_id: str, user_id: UserId) -> None:
     with transaction() as db:
-        users.revoke_token(db, db.get(User, user_id), token_id)
+        user = db.get(User, user_id)
+        grant = next((g for g in apps.grants(db, user) if g.id == token_id), None)
+        if grant:
+            apps.disconnect(db, grant)
+        else:
+            users.revoke_token(db, user, token_id)
 
 
 # ---------- the live page ----------
@@ -255,3 +263,27 @@ def group_menu(code: str, key: FriendKey) -> groups.FriendView:
 @router.put("/group/{code}/items/{dish_id}")
 def set_friend_quantity(code: str, dish_id: str, body: QuantityIn, key: FriendKey) -> groups.FriendView:
     return groups.set_quantity(code, key, dish_id, body.quantity)
+
+
+# ---------- connecting an AI app ----------
+
+@router.get("/connect/{request_id}")
+def who_is_asking(request_id: str, _: UserId) -> dict[str, str]:
+    with transaction() as db:
+        asked = apps.question(db, request_id)
+        address = urlsplit(asked.redirect_uri)
+        return {"app": asked.app.name, "returns_to": address.hostname if address.scheme.startswith("http") else asked.app.name}
+
+
+class AnswerIn(BaseModel):
+    allow: bool
+
+
+@router.post("/connect/{request_id}")
+def answer_app(request_id: str, body: AnswerIn, user_id: UserId) -> dict[str, str]:
+    """The person's own answer, given on our website with their own login. Returns the way back to the app."""
+    with transaction() as db:
+        if not body.allow:
+            return {"link": apps.answer_link(apps.refuse(db, request_id), error="access_denied")}
+        asked, code = apps.allow(db, db.get(User, user_id), request_id)
+        return {"link": apps.answer_link(asked, code=code)}

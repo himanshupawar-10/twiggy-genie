@@ -6,6 +6,7 @@ import FoodForm, { type Food } from './FoodForm'
 interface AppToken {
   id: string
   name: string
+  signed_in: boolean
   expires_at: string
 }
 
@@ -77,7 +78,10 @@ function Tokens() {
   return (
     <section className="card">
       <h2>Order from other AI apps</h2>
-      <p>Give each app its own token. It can order for you, but it cannot change your allergies, address or password.</p>
+      <p>In Claude or another AI app, add this address as a connector and sign in when it asks:</p>
+      <code className="address">{location.origin}/mcp</code>
+      <p>If your app asks for a token instead, create one here. Either way the app can order for you, but it cannot
+        change your allergies, address or password.</p>
       <form className="inline" onSubmit={create}>
         <label className="field">App name
           <input required value={name} maxLength={40} placeholder="Claude on my laptop" onChange={(e) => setName(e.target.value)} />
@@ -98,7 +102,7 @@ function Tokens() {
       <ul className="tokens">
         {tokens.map((token) => (
           <li key={token.id}>
-            <span>{token.name}, works until {new Date(token.expires_at).toLocaleDateString('en-IN')}</span>
+            <span>{token.name}, {token.signed_in ? 'signed in,' : 'with a token,'} works until {new Date(token.expires_at).toLocaleDateString('en-IN')}</span>
             <button className="link" onClick={() => api('DELETE', `/me/tokens/${token.id}`).then(load)}>Remove</button>
           </li>
         ))}

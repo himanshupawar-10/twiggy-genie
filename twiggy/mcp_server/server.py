@@ -9,23 +9,21 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, TypeVar
 
-import anyio.to_thread
 from mcp.server import MCPServer
 from mcp.server.apps import Apps
 from mcp.server.auth.middleware.auth_context import get_access_token
-from mcp.server.auth.provider import AccessToken, TokenVerifier
-from mcp.server.auth.settings import AuthSettings
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ToolAnnotations
 from pydantic import Field
 from starlette.applications import Starlette
 
-from twiggy.commerce import groups, service, users
+from twiggy.commerce import groups, service
 from twiggy.commerce.catalog import Filters
 from twiggy.commerce.errors import CommerceError
 from twiggy.config import settings
-from twiggy.db import transaction
+from twiggy.mcp_server.signin import SCOPE, TwiggySignIn
 
 INSTRUCTIONS = """Order food from Twiggy for the signed-in user.
 
@@ -37,18 +35,6 @@ blocked, offer another one. If the user mentions an extra allergy, diet or price
 If the request is too vague to choose a dish, ask one short question first."""
 
 
-class TwiggyTokens(TokenVerifier):
-    async def verify_token(self, token: str) -> AccessToken | None:
-        return await anyio.to_thread.run_sync(self._look_up, token)
-
-    @staticmethod
-    def _look_up(token: str) -> AccessToken | None:
-        with transaction() as db:
-            found = users.find_token(db, token, "app", "genie")
-            return found and AccessToken(token=token, client_id=found.name, subject=found.user_id, scopes=[],
-                                         expires_at=int(found.expires_at.timestamp()))
-
-
 # Apps that support MCP Apps show the ticket as a card. All others simply get the same facts as text.
 CARD = "ui://twiggy/ticket.html"
 apps = Apps()
@@ -56,9 +42,14 @@ apps.add_html_resource(CARD, (Path(__file__).parent / "card.html").read_text("ut
 SHOWS_CARD = {"ui": {"resourceUri": CARD}}
 
 mcp = MCPServer(
-    "Twiggy", version="1.0.0", instructions=INSTRUCTIONS, token_verifier=TwiggyTokens(), extensions=[apps],
-    # Tokens come from the Twiggy website, not from an OAuth server, so no OAuth metadata is advertised.
-    auth=AuthSettings(issuer_url=settings().public_url, resource_server_url=None),
+    "Twiggy", version="1.0.0", instructions=INSTRUCTIONS, extensions=[apps],
+    # An app either signs in, or sends a token its user copied from the website. Both are checked in one place.
+    auth_server_provider=TwiggySignIn(),
+    auth=AuthSettings(
+        issuer_url=settings().public_url, resource_server_url=f"{settings().public_url}/mcp",
+        client_registration_options=ClientRegistrationOptions(enabled=True, default_scopes=[SCOPE]),
+        revocation_options=RevocationOptions(enabled=True), scopes_supported=[SCOPE],
+        validate_token_resource=False),  # our tokens are looked up in our own database, so they are always ours
 )
 
 log = logging.getLogger(__name__)

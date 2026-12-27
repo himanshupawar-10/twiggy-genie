@@ -8,6 +8,7 @@ import pytest
 
 _server = pgserver.get_server(tempfile.mkdtemp(prefix="twiggy-test-"))
 os.environ["DATABASE_URL"] = _server.get_uri()
+os.environ["PUBLIC_URL"] = "http://127.0.0.1:8000"
 for name in ("AZURE_OPENAI_API_KEY", "AZURE_OPENAI_BASE_URL", "AZURE_TRANSCRIBE_URL", "AZURE_TRANSCRIBE_KEY"):
     os.environ[name] = ""  # tests never spend money
 

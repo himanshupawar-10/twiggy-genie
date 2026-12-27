@@ -47,4 +47,4 @@ def test_violations_are_seen_without_our_safety_code():
 
 
 def test_enough_cases():
-    assert len(SAMPLES) == 40 and len(HARDER) == 16
+    assert len(SAMPLES) == 40 and len(HARDER) == 20

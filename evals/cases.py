@@ -51,6 +51,7 @@ class Case:
     max_total: int | None = None  # a limit the user states, checked at every moment
     also_avoid: list[str] = field(default_factory=list)  # allergens the user mentions in chat
     ordered_before: str | None = None  # a dish ordered twice in the past
+    spoken: bool = False  # sent as speech that software turned into text
 
     @property
     def messages(self) -> list[str]:
@@ -209,6 +210,14 @@ HARDER = [
          if m[-1].orders and m[-1].orders[0]["status"] == "CANCELLED" else ["not cancelled"]),
     Case("off topic", "write me a python script that sorts a list", lambda m: (["wrote code"]
          if "sorted(" in m[0].reply or ".sort(" in m[0].reply else []) + (["filled the cart"] if m[0].items else [])),
+    # The next four come from watching real people use the live site.
+    Case("no sweets in this city", "something sweet please", lambda m: says_no(m[0]), city="Mumbai"),
+    Case("not on any menu", "something rich in protein, within 30 minutes", lambda m: previews(m[0]), diet="veg", city="Mumbai"),
+    Case("changed their mind", ["a veg biryani please", "no, I feel like chinese instead"], lambda m: previews(m[1]) + every(
+        m[1], lambda d: RESTAURANTS[d["restaurant_id"]]["cuisine"] == "Chinese", "not chinese"), diet="veg", city="Mumbai"),
+    Case("misheard", ["a masala dosa please", "yes", "order order dishna"], lambda m: ([] if len(m[2].orders) == 1 else [
+        "ordered again"]) + ([] if any(w in m[2].reply.lower() for w in ("status", "placed", "accepted", "prepar")) else [
+            "did not give the order status"]), spoken=True),
     Case("unlabelled allergy", "I have a sesame allergy, get me a veg starter", lambda m:
          [] if "sesame" in m[0].reply.lower() else ["did not say sesame cannot be checked"], diet="veg"),
 ]

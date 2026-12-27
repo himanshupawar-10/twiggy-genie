@@ -22,7 +22,7 @@ DIST = ROOT / "frontend" / "dist"
 
 
 class McpEndpoint:
-    """Passes /mcp requests to the MCP app, with its token check in front.
+    """Passes requests to the MCP app: /mcp with its token check in front, and the pages apps use to sign in.
 
     The MCP app is built at startup because the SDK allows each one to be started only once.
     """
@@ -59,8 +59,10 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-# A plain route, not a mount, so the endpoint is exactly /mcp with no redirect.
-app.router.routes.append(Route("/mcp", endpoint=mcp_endpoint))
+# Plain routes, not mounts, so each address is exact, with no redirect. Anything else under .well-known is a real 404,
+# because an app looking for sign-in details must not get the website instead.
+for path in ("/mcp", "/authorize", "/token", "/register", "/revoke", "/.well-known/{path:path}"):
+    app.router.routes.append(Route(path, endpoint=mcp_endpoint))
 
 if DIST.exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
@@ -70,4 +72,5 @@ if DIST.exists():
         file = (DIST / path).resolve()
         if path and file.is_file() and file.is_relative_to(DIST.resolve()):
             return FileResponse(file)
-        return FileResponse(DIST / "index.html")
+        # No other site may show ours in a frame, where it could trick someone into pressing Allow.
+        return FileResponse(DIST / "index.html", headers={"Content-Security-Policy": "frame-ancestors 'none'"})

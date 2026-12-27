@@ -40,7 +40,7 @@ async def run_case(app, llm, case) -> dict:
 
     def send(text: str) -> None:
         with transaction() as db:
-            store.add_entry(db, chat_id, "user", {"text": text})
+            store.add_entry(db, chat_id, "user", {"text": text} | ({"spoken": True, "maybe": []} if case.spoken else {}))
             store.start_work(store.own_chat(db, user_id, chat_id))
 
     def look(reply: str) -> Moment:

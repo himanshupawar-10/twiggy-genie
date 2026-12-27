@@ -9,7 +9,7 @@ someone's money. So the AI chooses, and ordinary code decides what is allowed.
 flowchart LR
   person([Person]) --> site[Website]
   friend([Friend with a link]) --> site
-  other[Claude or another AI app] -- bearer token --> mcp
+  other[Claude or another AI app] -- signs in or sends a token --> mcp
   site -- chat --> genie[Genie: the agent]
   genie -- same tools, same limits --> mcp[MCP server]
   site -- cart, profile, tracking --> commerce
@@ -109,8 +109,27 @@ Passwords are hashed with Argon2. Tokens are random, and only their SHA-256 hash
 scripts cannot read. App tokens work only at `/mcp`, so an AI app can order but cannot change allergies, address or
 password. Five wrong passwords lock an account for five minutes.
 
+**Sign in with Twiggy.** An AI app can also ask for access itself, using OAuth. The MCP SDK handles the protocol
+([signin.py](twiggy/mcp_server/signin.py)); we store what it needs ([apps.py](twiggy/commerce/apps.py)) and ask the person
+on our own page. These are the choices that matter:
+
+- Only a person logged in to the website can say yes. The page names the app and the site the answer goes back to, because
+  an app can call itself anything.
+- Apps may only send people back to an https address, to their own computer, or to a few known desktop apps. Otherwise a
+  made-up app could register a link that runs code on our page.
+- Apps get no secret. The one-time code is tied to the app that asked (PKCE), lasts two minutes and works once.
+- Access lasts one hour. The refresh token changes each time it is used, so a stolen old one is worthless. Disconnecting an
+  app on the profile page stops both at once.
+- These tokens open `/mcp` and nothing else, exactly like pasted ones.
+
+## Voice
+
+Speech becomes text either in the browser or, if one is set up, in a speech model that is given our dish names. Both make
+mistakes, so the text waits two and a half seconds before it is sent, and tapping it stops the clock. Genie is told the
+message was spoken and what else it might have been, so "order dishna" is read as "order status". Misheard words can
+never order by themselves: that still takes a preview and a yes.
+
 ## What we would do next
 
-- "Sign in with Twiggy" (OAuth) for AI apps, instead of pasting a token.
 - Real road distances. Straight lines are shorter than streets.
 - Database migrations. Tables are created once by `setup_db`, which is enough until the first change to a live database.

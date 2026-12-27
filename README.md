@@ -34,11 +34,21 @@ to the MCP server as `Authorization: Bearer <token>`. Test tokens last 7 days.
   or "nuts" work too
 - `city`: Bengaluru, Mumbai, Delhi, Hyderabad, Chennai or Pune
 
-With your own account, create a token on the site under **Profile, Order from other AI apps**.
+With your own account you do not need a token: AI apps can sign in, as described next. For an app that only takes tokens,
+create one on the site under **Profile, Order from other AI apps**.
 
 ## Connect an AI app
 
-The server is `https://twiggy-genie-zeta-ruddy.vercel.app/mcp`, over Streamable HTTP. For Claude Code:
+The server is `https://twiggy-genie-zeta-ruddy.vercel.app/mcp`, over Streamable HTTP. There are two ways in.
+
+**Sign in with Twiggy.** Add the address to the app as a connector, for example in Claude under **Add custom connector**.
+The app opens Twiggy, you log in, and you choose **Allow**. For Claude Code, run this and then `/mcp` to sign in:
+
+```bash
+claude mcp add --transport http twiggy https://twiggy-genie-zeta-ruddy.vercel.app/mcp
+```
+
+**A token**, such as the test token above:
 
 ```bash
 claude mcp add --transport http twiggy https://twiggy-genie-zeta-ruddy.vercel.app/mcp --header "Authorization: Bearer YOUR_TOKEN"
@@ -99,7 +109,7 @@ python -m evals.run                # gpt-5.4-mini
 python -m evals.run --model sol    # gpt-6-sol
 ```
 
-This sends the 40 sample intents from the brief and 16 harder conversations of our own through the real Genie, end to
+This sends the 40 sample intents from the brief and 20 harder conversations of our own through the real Genie, end to
 end. It measures task success, constraint violations, tool calls, time and cost. Answers are graded against the raw
 dataset files, not our own safety code, so a mistake there cannot hide itself.
 
@@ -108,15 +118,15 @@ say so. The reasons are listed in [evals/cases.py](evals/cases.py).
 
 **Results, 27 December 2026.** Genie uses `gpt-6-sol`.
 
-| Measure | gpt-5.4-mini, first run | gpt-5.4-mini, after fixes | gpt-6-sol, after fixes |
-|---|---|---|---|
-| Sample intents: task success | 26 of 40 | 38 of 40 | 40 of 40 |
-| Harder cases: task success | 13 of 16 | 15 of 16 | 16 of 16 |
-| Constraint violations | 0 | 0 | 0 |
-| Average tool calls per conversation | 1.8 | 2.5 | 2.4 |
-| Time to a full answer, median | 3.0 s | 3.1 s | 3.3 s |
-| Time to a full answer, 95th percentile | 5.8 s | 6.5 s | 7.0 s |
-| Average cost per conversation | $0.0037 | $0.0045 | $0.0109 |
+| Measure | gpt-5.4-mini, first run | gpt-5.4-mini, after fixes | gpt-6-sol, after fixes | gpt-6-sol, current version |
+|---|---|---|---|---|
+| Sample intents: task success | 26 of 40 | 38 of 40 | 40 of 40 | 40 of 40 |
+| Harder cases: task success | 13 of 16 | 15 of 16 | 16 of 16 | 20 of 20 |
+| Constraint violations | 0 | 0 | 0 | 0 |
+| Average tool calls per conversation | 1.8 | 2.5 | 2.4 | 2.6 |
+| Time to a full answer, median | 3.0 s | 3.1 s | 3.3 s | 3.8 s |
+| Time to a full answer, 95th percentile | 5.8 s | 6.5 s | 7.0 s | 7.7 s |
+| Average cost per conversation | $0.0037 | $0.0045 | $0.0109 | $0.0115 |
 
 Each run writes a full report with every conversation to `evals/results/`.
 
@@ -127,8 +137,13 @@ that, Genie sometimes answered English in Hinglish, and asked its own "are you s
 Code now detects the language and tells Genie which yes it is waiting for. The zero in the violations row never depended
 on any of this, because commerce enforces those rules.
 
+**What the evals missed.** Using the live site by chat, by voice and from Claude showed problems no case covered. Searching
+"sweet" in Mumbai found a seafood place called Sweet Point 80. Nothing said that Mumbai has no dessert restaurant, so the AI
+kept trying other words. Claude collected both yeses for a large order before calling `place_order`, so the person was
+asked three times. And speech turned "order status" into "order order dishna". All are fixed, and four new cases come from them.
+
 **How far to trust this.** We fixed problems that these same conversations revealed, so expect somewhat lower success on
-requests nobody has tried. `gpt-6-sol` got the same score on two runs in a row; the other columns are single runs.
+requests nobody has tried. The first `gpt-6-sol` column scored the same on two runs in a row; the others are single runs.
 The first run did not check the language of replies.
 
 ## Deploy
@@ -144,9 +159,11 @@ The first run did not check the language of replies.
 - Order stages are simulated by a clock: a whole order takes four minutes.
 - Delivery time uses straight-line distance at 28 km/h, a number chosen to suit this dataset, not a traffic measurement.
 - Restaurants label seven allergens. For any other allergy Twiggy says plainly that it cannot check.
-- AI apps connect with a pasted token. There is no "sign in with Twiggy" (OAuth) screen.
-- Voice depends on the browser. Chrome, Edge and Safari have it; Firefox does not. Some browsers send the audio to their
-  own speech service.
+- Mumbai, Hyderabad and Chennai have no dessert restaurant in the dataset, and no city has drinks. Twiggy says so.
+- No payment is taken, and the delivery estimate does not grow with the size of the order.
+- By default voice uses the browser's own speech tools, which can mishear accents and dish names. Chrome, Edge and Safari
+  have them; Firefox does not. Setting `AZURE_TRANSCRIBE_URL` switches to a speech model that is given our dish names. Either
+  way, the words wait a moment before they are sent so they can be fixed, and Genie is told that they were spoken.
 
 ## More
 

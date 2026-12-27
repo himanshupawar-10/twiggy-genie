@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type Me } from './api'
 import ChatPage from './ChatPage'
+import ConnectPage from './ConnectPage'
 import { ORDER_AGAIN } from './Conversation'
 import GroupPage from './GroupPage'
 import OrdersPage from './OrdersPage'
@@ -8,11 +9,12 @@ import ProfilePage from './ProfilePage'
 import Welcome from './Welcome'
 
 export default function App() {
-  const group = location.pathname.match(/^\/group\/([\w-]+)$/)
-  return group ? <GroupPage code={group[1]} /> : <Signed />
+  const [, page, id] = location.pathname.match(/^\/(group|connect)\/([\w-]+)$/) ?? []
+  return page === 'group' ? <GroupPage code={id} /> : <Signed connect={id} />
 }
 
-function Signed() {
+/** `connect` is the request of an AI app that wants to order for whoever is signed in. */
+function Signed({ connect }: { connect?: string }) {
   const [me, setMe] = useState<Me | null>()
   const [page, setPage] = useState<'chat' | 'orders' | 'profile'>('chat')
   const [opening, setOpening] = useState<string>()
@@ -31,7 +33,8 @@ function Signed() {
 
   if (problem) return <p className="alone">{problem}</p>
   if (me === undefined) return <p className="alone">Opening Twiggy</p>
-  if (me === null) return <Welcome onSignedIn={loadMe} />
+  if (me === null) return <Welcome onSignedIn={loadMe} connecting={!!connect} />
+  if (connect) return <ConnectPage me={me} request={connect} />
 
   async function logOut() {
     await api('POST', '/logout')

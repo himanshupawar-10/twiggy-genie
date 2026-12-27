@@ -89,11 +89,53 @@ class Token(Base):
     id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     token_hash: Mapped[str] = mapped_column(unique=True)
-    kind: Mapped[str]  # "session" for the website, "app" for outside AI apps and tests
+    kind: Mapped[str]  # "session" website, "app" pasted into an AI app or a test, "oauth" signed in, "genie" our own
     name: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class App(Base):
+    """An AI app that knows how to ask for access. Knowing us gives it nothing until a person says yes."""
+
+    __tablename__ = "apps"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    details: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class AppRequest(Base):
+    """An app asking one person for access. After a yes it holds the code the app swaps for tokens."""
+
+    __tablename__ = "app_requests"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    app_id: Mapped[str] = mapped_column(ForeignKey("apps.id"))
+    redirect_uri: Mapped[str]
+    challenge: Mapped[str]
+    state: Mapped[str | None]
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    code_hash: Mapped[str | None] = mapped_column(unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    app: Mapped[App] = relationship()
+
+
+class AppGrant(Base):
+    """One app connected to one person. Its access token is a normal row in tokens."""
+
+    __tablename__ = "app_grants"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    app_id: Mapped[str] = mapped_column(ForeignKey("apps.id"))
+    token_id: Mapped[str] = mapped_column(ForeignKey("tokens.id"), unique=True)
+    refresh_hash: Mapped[str] = mapped_column(unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    token: Mapped[Token] = relationship()
 
 
 class Cart(Base):

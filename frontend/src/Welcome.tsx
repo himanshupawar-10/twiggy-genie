@@ -13,8 +13,8 @@ const EXAMPLE: Cart = {
   warnings: [],
 }
 
-export default function Welcome({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
-  const [mode, setMode] = useState<'signup' | 'login'>('signup')
+export default function Welcome({ onSignedIn, connecting }: { onSignedIn: () => Promise<void>; connecting: boolean }) {
+  const [mode, setMode] = useState<'signup' | 'login'>(connecting ? 'login' : 'signup')
   const [options, setOptions] = useState<Options>()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -53,6 +53,7 @@ export default function Welcome({ onSignedIn }: { onSignedIn: () => Promise<void
       </section>
       <form className="card" onSubmit={submit}>
         <h2>{mode === 'signup' ? 'Create your account' : 'Log in'}</h2>
+        {connecting && <p>Then you can choose whether to connect your AI app.</p>}
         {mode === 'signup' && (
           <label className="field">Name
             <input required value={name} autoComplete="given-name" onChange={(e) => setName(e.target.value)} />

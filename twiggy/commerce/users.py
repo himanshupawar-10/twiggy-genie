@@ -83,21 +83,21 @@ def log_in(db: Session, email: str, password: str) -> User | None:
     return user
 
 
-def _hash(token: str) -> str:
+def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
 def create_token(db: Session, user: User, *, kind: str, name: str, lasts: timedelta) -> str:
     """Returns the token once. Only its hash is kept, so a leaked database reveals nothing usable."""
     token = f"twg_{secrets.token_urlsafe(32)}"
-    db.add(Token(user_id=user.id, token_hash=_hash(token), kind=kind, name=name.strip()[:40] or "App",
+    db.add(Token(user_id=user.id, token_hash=hash_token(token), kind=kind, name=name.strip()[:40] or "App",
                  expires_at=now() + lasts))
     db.flush()
     return token
 
 
 def find_token(db: Session, token: str, *kinds: str) -> Token | None:
-    return db.scalar(select(Token).where(Token.token_hash == _hash(token), Token.kind.in_(kinds),
+    return db.scalar(select(Token).where(Token.token_hash == hash_token(token), Token.kind.in_(kinds),
                                          Token.revoked_at.is_(None), Token.expires_at > now()))
 
 
