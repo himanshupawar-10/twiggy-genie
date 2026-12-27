@@ -5,10 +5,12 @@ Every rule lives in twiggy.commerce, so no wording here can weaken one.
 """
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Annotated, TypeVar
 
 import anyio.to_thread
 from mcp.server import MCPServer
+from mcp.server.apps import Apps
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
@@ -46,8 +48,14 @@ class TwiggyTokens(TokenVerifier):
                                          expires_at=int(found.expires_at.timestamp()))
 
 
+# Apps that support MCP Apps show the ticket as a card. All others simply get the same facts as text.
+CARD = "ui://twiggy/ticket.html"
+apps = Apps()
+apps.add_html_resource(CARD, (Path(__file__).parent / "card.html").read_text("utf-8"), name="Twiggy ticket")
+SHOWS_CARD = {"ui": {"resourceUri": CARD}}
+
 mcp = MCPServer(
-    "Twiggy", version="1.0.0", instructions=INSTRUCTIONS, token_verifier=TwiggyTokens(),
+    "Twiggy", version="1.0.0", instructions=INSTRUCTIONS, token_verifier=TwiggyTokens(), extensions=[apps],
     # Tokens come from the Twiggy website, not from an OAuth server, so no OAuth metadata is advertised.
     auth=AuthSettings(issuer_url=settings().public_url, resource_server_url=None),
 )
@@ -139,13 +147,13 @@ def update_cart_item(
     return _call(service.update_cart_item, dish_id, quantity=quantity, swap_to_dish_id=swap_to_dish_id)
 
 
-@mcp.tool(annotations=READ)
+@mcp.tool(annotations=READ, meta=SHOWS_CARD)
 def view_cart() -> service.CartView:
     """Show what is in the user's cart, the total, the delivery estimate and any warnings."""
     return _call(service.view_cart)
 
 
-@mcp.tool(annotations=CHANGE)
+@mcp.tool(annotations=CHANGE, meta=SHOWS_CARD)
 def preview_order(max_total: MaxTotal = None) -> service.PreviewResult:
     """Check the cart and get a confirmation_id for it. Nothing is ordered.
 
@@ -155,7 +163,7 @@ def preview_order(max_total: MaxTotal = None) -> service.PreviewResult:
     return _call(service.preview_order, max_total=max_total)
 
 
-@mcp.tool(annotations=IMPORTANT)
+@mcp.tool(annotations=IMPORTANT, meta=SHOWS_CARD)
 def place_order(
     confirmation_id: Annotated[str, Field(description="The id from preview_order", max_length=100)],
     second_confirmation: Annotated[bool, Field(
@@ -168,7 +176,7 @@ def place_order(
     return _call(service.place_order, confirmation_id, second_confirmation)
 
 
-@mcp.tool(annotations=READ)
+@mcp.tool(annotations=READ, meta=SHOWS_CARD)
 def track_order(
     order_id: Annotated[str | None, Field(description="Leave out for the latest order", max_length=20)] = None,
 ) -> service.OrderView:

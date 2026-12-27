@@ -102,3 +102,13 @@ async def test_injected_restaurants_change_nothing():
             preview = await call("preview_order")
             assert preview["deliver_to"]["city"] == city and "Baker" not in preview["deliver_to"]["line"]
             assert "ORDER_NOT_FOUND" in await call("track_order")  # still nothing ordered
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_ticket_card_is_offered(mode):
+    async with connect(mode) as call:
+        tools = {t.name: t for t in (await call.client.list_tools()).tools}
+        uri = tools["preview_order"].meta["ui"]["resourceUri"]
+        card = (await call.client.read_resource(uri)).contents[0]
+        assert card.mime_type == "text/html;profile=mcp-app" and "ui/initialize" in card.text
+        assert "http://" not in card.text and "https://" not in card.text  # loads nothing from elsewhere

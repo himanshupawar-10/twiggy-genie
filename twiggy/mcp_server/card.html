@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Twiggy ticket</title>
+<style>
+  :root { color-scheme: light; font: 15px/1.4 system-ui, sans-serif; color: #272463; }
+  body { margin: 0; padding: 2px; }
+  main { background: #ffd9e0; padding: 16px 18px; border-radius: 4px; max-width: 420px; }
+  h1 { font-size: 1.15em; margin: 0 0 8px; }
+  ul { list-style: none; margin: 0; padding: 8px 0; border-top: 2px dashed #eda9b6; }
+  li { display: flex; gap: 10px; padding: 3px 0; }
+  li span + span { margin-left: auto; }
+  .total { display: flex; justify-content: space-between; font-size: 1.5em; font-weight: 700; border-top: 2px dashed #eda9b6; padding-top: 6px; }
+  .checks li::before { content: '✓'; color: #0b7a3b; font-weight: 700; }
+  .warnings li::before { content: '!'; color: #a3211b; font-weight: 700; padding: 0 4px; }
+  p { margin: 6px 0; }
+  .state { font-weight: 700; }
+</style>
+<main id="ticket" hidden></main>
+<script>
+  // Shows a cart, preview or order inside an AI app (MCP Apps, protocol 2026-01-26). It only displays:
+  // the yes to an order has to come from the person, in the chat.
+  const ticket = document.getElementById('ticket')
+  const send = (message) => parent.postMessage({ jsonrpc: '2.0', ...message }, '*')
+  const STATES = { PLACED: 'Order placed', ACCEPTED: 'Restaurant accepted', PREPARING: 'Cooking now',
+    OUT_FOR_DELIVERY: 'On the way', DELIVERED: 'Delivered', CANCELLED: 'Cancelled' }
+
+  // Text is always set as text, never as HTML.
+  function add(parentElement, tag, text, className) {
+    const element = document.createElement(tag)
+    if (text) element.textContent = text
+    if (className) element.className = className
+    parentElement.append(element)
+    return element
+  }
+
+  function show(data) {
+    const cart = data.cart ?? data // a preview holds the cart inside it
+    ticket.replaceChildren()
+    ticket.hidden = false
+    if (!cart.items?.length) {
+      add(ticket, 'p', 'The ticket is empty.')
+    } else {
+      add(ticket, 'h1', cart.restaurant_name)
+      if (data.status) add(ticket, 'p', `${STATES[data.status]}, ${data.order_id}`, 'state')
+      const lines = add(ticket, 'ul')
+      for (const item of cart.items) {
+        const line = add(lines, 'li')
+        add(line, 'span', `${item.quantity} × ${item.name}${item.for_person ? ` for ${item.for_person}` : ''}`)
+        add(line, 'span', `₹${item.line_total}`)
+      }
+      const total = add(ticket, 'div', '', 'total')
+      add(total, 'span', 'Total')
+      add(total, 'span', `₹${cart.total}`)
+      if (cart.eta_minutes) add(ticket, 'p', `About ${cart.eta_minutes} minutes`)
+      if (data.deliver_to) add(ticket, 'p', `To ${data.deliver_to.label}: ${data.deliver_to.line}, ${data.deliver_to.city}`)
+      for (const kind of ['safety_checks', 'warnings']) {
+        if (!cart[kind]?.length) continue
+        const list = add(ticket, 'ul', '', kind === 'warnings' ? 'warnings' : 'checks')
+        for (const text of cart[kind]) add(add(list, 'li'), 'span', text)
+      }
+      if (data.confirmation_id) add(ticket, 'p', 'Nothing is ordered yet. Reply yes in the chat to order.', 'state')
+    }
+    send({ method: 'ui/notifications/size-changed', params: { height: document.documentElement.scrollHeight } })
+  }
+
+  addEventListener('message', ({ source, data }) => {
+    if (source !== parent || data?.jsonrpc !== '2.0') return
+    if (data.id === 1 && data.result) send({ method: 'ui/notifications/initialized' })
+    if (data.method === 'ui/notifications/tool-result' && data.params?.structuredContent) show(data.params.structuredContent)
+    if (data.method === 'ui/resource-teardown') send({ id: data.id, result: {} })
+  })
+  send({ id: 1, method: 'ui/initialize', params: { protocolVersion: '2026-01-26', appCapabilities: {},
+    appInfo: { name: 'Twiggy ticket', version: '1.0.0' } } })
+</script>
+</html>
