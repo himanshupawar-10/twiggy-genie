@@ -1,0 +1,8 @@
+.env*
+.git
+.venv
+.pgdata
+**/node_modules
+**/dist
+**/__pycache__
+twiggy_genie_v1
