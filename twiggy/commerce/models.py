@@ -127,6 +127,22 @@ class CartItem(Base):
     dish: Mapped[Dish] = relationship()
 
 
+class Confirmation(Base):
+    """One preview of one exact order. The id is random; everything that matters is kept here."""
+
+    __tablename__ = "confirmations"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    fingerprint: Mapped[str]
+    total: Mapped[int]
+    state: Mapped[str] = mapped_column(default="WAITING")  # WAITING, USED or REPLACED
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    first_yes_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id"), unique=True)
+
+
 class Order(Base):
     """Items, prices and address are copied in, so later menu changes never rewrite history."""
 

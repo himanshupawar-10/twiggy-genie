@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tests.helpers import make_user
+from tests.helpers import make_user, order_now
 from twiggy.commerce import cart, catalog, orders
 from twiggy.commerce.catalog import Filters
 from twiggy.commerce.errors import CommerceError
@@ -62,7 +62,7 @@ def test_profile_changed_after_adding_still_blocks_the_order():
         cart.add(db, user, "D0003")
         user.allergens = ["gluten"]
         with blocked():
-            orders.create_from_cart(db, user)
+            order_now(db, user)
 
 
 def test_chat_rules_only_make_things_stricter():

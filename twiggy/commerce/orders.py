@@ -1,18 +1,21 @@
 """Orders and the clock that moves them along."""
 
+import hashlib
+import json
 import secrets
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from twiggy.commerce import cart as carts
 from twiggy.commerce import safety
 from twiggy.commerce.errors import CommerceError
-from twiggy.commerce.models import Order, User, now
+from twiggy.commerce.models import Address, Cart, Confirmation, Order, User, now
 
 # Seconds after ordering at which each stage begins. Sped up so a whole order takes four minutes.
 STAGES = [("PLACED", 0), ("ACCEPTED", 30), ("PREPARING", 60), ("OUT_FOR_DELIVERY", 150), ("DELIVERED", 240)]
+CONFIRMATION_MINUTES = 10
 CANCEL_SECONDS = dict(STAGES)["PREPARING"]
 
 
@@ -38,15 +41,61 @@ def cancel_seconds_left(order: Order) -> int:
     return max(0, int(CANCEL_SECONDS - (now() - order.placed_at).total_seconds()))
 
 
-def create_from_cart(db: Session, user: User) -> Order:
-    cart = carts.get_cart(db, user, lock=True)
+def check_cart(db: Session, user: User, cart: Cart) -> None:
+    """Everything that must be true to order this cart. Run at preview and again when ordering."""
     if not cart.items:
         raise CommerceError("EMPTY_CART", "The cart is empty. Add a dish first.")
     rules = carts.rules_for(user, cart)
     for item in cart.items:
         safety.require_safe(item.dish, rules)
         carts.check_available(db, user, item.dish)
+
+
+def fingerprint(cart: Cart, address: Address) -> str:
+    """Changes if anything the user approved changes: dishes, quantities, prices or address."""
+    approved = {"items": sorted([i.dish_id, i.quantity, i.dish.price, i.member_id or ""] for i in cart.items),
+                "address": [address.line, address.city, address.lat, address.lng]}
+    return hashlib.sha256(json.dumps(approved).encode()).hexdigest()
+
+
+def preview(db: Session, user: User) -> Confirmation:
+    """Check the cart and issue the one id that can order exactly this cart."""
+    cart = carts.get_cart(db, user, lock=True)
+    check_cart(db, user, cart)
+    # Only the newest preview counts.
+    db.execute(update(Confirmation).where(Confirmation.user_id == user.id, Confirmation.state == "WAITING")
+               .values(state="REPLACED"))
+    confirmation = Confirmation(
+        id="CONF-" + secrets.token_urlsafe(18), user_id=user.id, total=carts.cart_total(cart), state="WAITING",
+        fingerprint=fingerprint(cart, carts.default_address(db, user)),
+        created_at=now(), expires_at=now() + timedelta(minutes=CONFIRMATION_MINUTES))
+    db.add(confirmation)
+    db.flush()
+    return confirmation
+
+
+def place(db: Session, user: User, confirmation_id: str) -> Order:
+    """The only way an order can be created."""
+    # Locking the row means two requests with the same id are handled one after the other.
+    confirmation = db.scalar(select(Confirmation).where(
+        Confirmation.id == confirmation_id.strip(), Confirmation.user_id == user.id).with_for_update())
+    again = "Call preview_order, show the user the new preview, and wait for their yes."
+    if not confirmation:
+        raise CommerceError("INVALID_CONFIRMATION", f"Nothing was ordered: this confirmation id is not valid. {again}")
+    if confirmation.state == "USED":
+        raise CommerceError("ALREADY_ORDERED", f"This confirmation was already used for order {confirmation.order_id}. "
+                                               "Nothing new was ordered. Use track_order to follow it.")
+    if confirmation.state == "REPLACED":
+        raise CommerceError("INVALID_CONFIRMATION", f"Nothing was ordered: a newer preview replaced this one. {again}")
+    if confirmation.expires_at <= now():
+        raise CommerceError("CONFIRMATION_EXPIRED", f"Nothing was ordered: this confirmation has expired. {again}")
+
+    cart = carts.get_cart(db, user, lock=True)
     address = carts.default_address(db, user)
+    if fingerprint(cart, address) != confirmation.fingerprint:
+        raise CommerceError("CART_CHANGED", f"Nothing was ordered: the cart or address changed after the preview. {again}")
+    check_cart(db, user, cart)
+
     order = Order(
         id="ORD-" + secrets.token_hex(4).upper(),
         user_id=user.id,
@@ -54,11 +103,13 @@ def create_from_cart(db: Session, user: User) -> Order:
         items=[{"dish_id": i.dish_id, "name": i.dish.name, "quantity": i.quantity, "price": i.dish.price}
                for i in cart.items],
         address={"label": address.label, "line": address.line, "city": address.city},
-        total=carts.cart_total(cart),
+        total=confirmation.total,
         eta_minutes=carts.cart_eta(cart, address),
         placed_at=now(),
     )
     db.add(order)
+    db.flush()
+    confirmation.state, confirmation.order_id = "USED", order.id
     carts.clear(db, cart)
     return order
 

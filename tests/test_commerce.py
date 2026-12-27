@@ -3,7 +3,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
-from tests.helpers import make_user
+from tests.helpers import make_user, order_now
 from twiggy.commerce import cart, catalog, orders
 from twiggy.commerce.catalog import Filters
 from twiggy.commerce.errors import CommerceError
@@ -85,7 +85,7 @@ def test_quantity_remove_and_swap(db):
 def test_order_moves_with_the_clock(db):
     user = make_user(db)
     cart.add(db, user, "D0001")
-    order = orders.create_from_cart(db, user)
+    order = order_now(db, user)
     seen = [orders.status(order, order.placed_at + timedelta(seconds=s)) for s in (0, 30, 60, 150, 240, 9999)]
     assert seen == ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "DELIVERED"]
     assert not cart.get_cart(db, user).items
@@ -95,7 +95,7 @@ def test_cancel_only_before_cooking(db):
     user = make_user(db)
     for age, allowed in ((10, True), (59, True), (61, False)):
         cart.add(db, user, "D0001")
-        order = orders.create_from_cart(db, user)
+        order = order_now(db, user)
         order.placed_at = now() - timedelta(seconds=age)
         if allowed:
             assert orders.status(orders.cancel(db, user, order.id)) == "CANCELLED"
@@ -107,7 +107,7 @@ def test_cancel_only_before_cooking(db):
 def test_orders_are_private(db):
     owner, other = make_user(db), make_user(db)
     cart.add(db, owner, "D0001")
-    order = orders.create_from_cart(db, owner)
+    order = order_now(db, owner)
     with fails("ORDER_NOT_FOUND"):
         orders.get_order(db, other, order.id)
 
