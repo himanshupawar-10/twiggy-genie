@@ -40,8 +40,8 @@ class RestaurantView(BaseModel):
     description: str
     rating: float
     distance_km: float
-    open_hours: str
-    is_open: bool
+    open_hours: str = Field(description="Usual hours, for information only")
+    is_open: bool = Field(description="Whether it takes orders right now. This decides, even when the usual hours differ")
 
 
 class RestaurantMatch(RestaurantView):
@@ -61,6 +61,8 @@ class SearchResult(BaseModel):
     hidden_as_unsafe: int = Field(description="Dishes that matched but break the user's diet or allergies")
     closest: list[ClosestDish] = Field(
         description="Only when nothing matches: nearby options, safe for the user, that miss one condition")
+    also_here: list[str] = Field(
+        description="Only when nothing matches: names of safe dishes here that meet all the other conditions")
     notes: list[str] = Field(description="Things to tell the user or take into account")
 
 
@@ -111,6 +113,7 @@ class PreviewResult(BaseModel):
     cart: CartView
     deliver_to: AddressView
     needs_second_confirmation: bool = Field(description="True above 2,000 rupees: the user must say yes twice")
+    good_to_know: str = Field(description="How payment and cancelling work")
     next_step: str
 
 
@@ -230,23 +233,36 @@ def search(user_id: str, filters: Filters, *, avoid: list[str] = (), diet: str |
         for m in found:
             by_restaurant.setdefault(m.restaurant.id, []).append(m)
         notes = safety.warnings(rules)
-        if filters.query:
-            closed = db.scalars(select(Restaurant).where(Restaurant.city == address.city, ~Restaurant.is_open))
-            notes += [f"{r.name} is closed right now." for r in closed if filters.query.lower() in r.name.lower()]
+        named = [r for r in db.scalars(select(Restaurant)) if filters.query.lower() in r.name.lower()] if filters.query else []
+        notes += [f"{r.name} is closed right now." for r in named if r.city == address.city and not r.is_open]
+        others = [] if found else catalog.also_here(db, address, filters, rules)
         near = [] if found else catalog.closest(db, address, filters, rules)
         if not found:
             if hidden:
                 notes.append(f"{hidden} dishes match, but none is safe for this user.")
-            elif filters.query:
-                notes.append(f"No dish or restaurant in {address.city} matches {filters.query!r} with these filters.")
-            notes.append("Tell the user plainly, and offer a closest dish. Do not order it without asking.")
+            elif filters.query or filters.cuisine:
+                notes.append(_why_nothing(db, address.city, filters, named))
+            notes.append("Tell the user plainly, and offer something from closest or also_here. Do not order it without asking.")
         return SearchResult(
             restaurants=[RestaurantMatch(**_restaurant(ms[0].restaurant, ms[0].km), matching_dish_count=len(ms),
                                          matching_dishes=[DishView(**_dish(m.dish, m.eta_minutes)) for m in ms[:3]])
                          for ms in list(by_restaurant.values())[:max(1, min(limit, 10))]],
-            total_matching_dishes=len(found), hidden_as_unsafe=hidden, notes=notes,
+            total_matching_dishes=len(found), hidden_as_unsafe=hidden, notes=notes, also_here=others,
             closest=[ClosestDish(**_dish(m.dish, m.eta_minutes), restaurant_id=m.restaurant.id,
                                  restaurant_name=m.restaurant.name, different=different) for m, different in near])
+
+
+def _why_nothing(db: Session, city: str, filters: Filters, named: list[Restaurant]) -> str:
+    """Says whether trying other words or filters could help, so an AI does not search again and again."""
+    wanted = filters.query or filters.cuisine
+    kitchens = catalog.kitchens_for(db, filters)
+    open_here = set(db.scalars(select(Restaurant.cuisine).where(Restaurant.city == city, Restaurant.is_open)))
+    if kitchens and not kitchens & open_here:
+        return (f"No open restaurant in {city} serves {' or '.join(sorted(kitchens))}, at any price or time. "
+                "Searching for similar words will not help.")
+    if not kitchens and not named:
+        return f"Twiggy has no dish and no restaurant called {wanted!r} in any city."
+    return f"Nothing in {city} matches {wanted!r} with these filters."
 
 
 def menu(user_id: str, restaurant_id: str) -> MenuResult:
@@ -313,9 +329,13 @@ def preview_order(user_id: str, *, max_total: int | None = None) -> PreviewResul
             confirmation_id=confirmation.id, expires_at=confirmation.expires_at, cart=_cart(db, user, cart),
             deliver_to=AddressView(label=address.label, line=address.line, city=address.city),
             needs_second_confirmation=twice,
+            good_to_know="Twiggy is a demo, so no payment is taken. The order can be cancelled for "
+                         f"{orders.CANCEL_SECONDS} seconds after it is placed.",
             next_step="Nothing is ordered yet. Show the user the items, total, address and any warnings, and wait for "
                       "their yes. Then call place_order with this confirmation_id."
-                      + (" This order is above ₹2,000, so the user will have to say yes twice." if twice else ""))
+                      + (" This order is above ₹2,000, so it takes two yeses. Call place_order after the first one: it "
+                         "orders nothing, records that yes, and tells you to ask again. Do not collect both before calling."
+                         if twice else ""))
 
 
 def place_order(user_id: str, confirmation_id: str, second_confirmation: bool = False) -> OrderView:

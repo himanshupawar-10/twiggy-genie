@@ -42,6 +42,8 @@ def brief_result(tool: str, r: dict) -> str:
             for place in r["restaurants"]:
                 lines += [_restaurant(place)] + ["  " + _dish(d) for d in place["matching_dishes"]]
             lines += [f"Closest: {_dish(d)} | at {d['restaurant_name']} | {d['different']}" for d in r["closest"]]
+            if r["also_here"]:
+                lines.append(f"Dishes here that meet the other conditions: {', '.join(r['also_here'])}")
             return "\n".join(lines + r["notes"])
         case "get_menu":
             return "\n".join([_restaurant(r["restaurant"])] + ["  " + _dish(d) for d in r["dishes"]] + r["notes"])

@@ -18,6 +18,8 @@ SPICY = 3  # "spicy" means level 3 or more out of 5
 # Words people use for a cuisine in the dataset.
 CUISINE_WORDS = {"dessert": "Desserts", "sweet": "Desserts", "mithai": "Desserts", "snack": "Street Food",
                  "chaat": "Street Food", "chinese": "Chinese", "salad": "Healthy", "light": "Healthy"}
+# Restaurants are called "Biryani Express" or "Sweet Point" whatever they cook, so these words alone always mean the food.
+FOOD_NOT_NAME = {"biryani", "chaat", "dosa", "sweet"}
 FILLER = {"a", "an", "the", "some", "food", "dish", "dishes", "meal", "for", "me", "with", "and", "of", "please", "something",
           "anything", "breakfast", "lunch", "dinner", "supper", "brunch", "option", "options", "best", "good", "nice", "tasty",
           "quick", "fast", "cheap", "safe", "friendly", "only", "in", "to", "or", "eat"}
@@ -56,9 +58,12 @@ def _matches_query(dish: Dish, restaurant: Restaurant, query: str) -> bool:
     The two are never mixed: "chicken biryani" must not find Butter Chicken at "Biryani Hub".
     """
     words = _words(query)
-    about_dish = f"{dish.name} {restaurant.cuisine}".lower()
-    return (all(w in about_dish or CUISINE_WORDS.get(w) == restaurant.cuisine for w in words)
-            or all(w in restaurant.name.lower() for w in words))
+    return (_describes(words, dish.name, restaurant.cuisine)
+            or (not FOOD_NOT_NAME.issuperset(words) and all(w in restaurant.name.lower() for w in words)))
+
+
+def _describes(words: list[str], dish_name: str, cuisine: str) -> bool:
+    return all(w in f"{dish_name} {cuisine}".lower() or CUISINE_WORDS.get(w) == cuisine for w in words)
 
 
 def matches(m: Match, f: Filters) -> bool:
@@ -129,6 +134,21 @@ def search(db: Session, address: Address, f: Filters, rules: safety.Rules) -> tu
     return rank(safe, f), len(found) - len(safe)
 
 
+def kitchens_for(db: Session, f: Filters) -> set[str]:
+    """The cuisines that make what was asked for, in any city. Empty when nobody on Twiggy makes it, such as coffee."""
+    if f.cuisine:
+        return set(db.scalars(select(Restaurant.cuisine).distinct().where(Restaurant.cuisine.ilike(f.cuisine.strip()))))
+    known = db.execute(select(Dish.name, Restaurant.cuisine).join(Restaurant).distinct())
+    return {cuisine for name, cuisine in known if _describes(_words(f.query or ""), name, cuisine)}
+
+
+def also_here(db: Session, address: Address, f: Filters, rules: safety.Rules) -> list[str]:
+    """Names of safe dishes that meet every other condition, for a request that names no dish we have ("protein")."""
+    others = replace(f, query=None, cuisine=None)
+    found = [m for m in city_dishes(db, address) if matches(m, others) and not safety.problems(m.dish, rules)]
+    return sorted({m.dish.name.split(" (")[0] for m in found})
+
+
 def closest(db: Session, address: Address, f: Filters, rules: safety.Rules) -> list[tuple[Match, str]]:
     """When nothing fits, the nearest real dishes, each with what is different about it.
 
@@ -161,11 +181,14 @@ def closest(db: Session, address: Address, f: Filters, rules: safety.Rules) -> l
             # The last word names the dish, so for "chicken biryani" a Veg Biryani is closer than Kung Pao Chicken.
             return sum(place for place, w in enumerate(words, 1) if w in m.dish.name.lower())
 
+        before = len(options)
         bend({"query": None, "cuisine": None}, lambda m: -likeness(m), lambda m: f"it is {m.dish.name}, not {f.query}")
-        if options and not likeness(options[-1][0]):
+        if len(options) > before and not likeness(options[-1][0]):
             options.pop()  # nothing alike: fall through to the same kind of kitchen
-    if not options and (f.query or f.cuisine):
-        kitchens = {m.restaurant.cuisine for m in city_dishes(db, address) if matches(m, f)} | {f.cuisine}
+    kitchens = kitchens_for(db, f) if f.query or f.cuisine else set()
+    if kitchens == {"Desserts"}:
+        safe = [m for m in safe if m.restaurant.cuisine == "Desserts"]  # a biryani is no stand-in for a sweet
+    if not options and kitchens:
         # Same kind of kitchen first, and a sweet is never a stand-in for a meal.
         other_food = {"query": None, "cuisine": None}
         nearest = lambda m: (m.restaurant.cuisine not in kitchens, m.restaurant.cuisine == "Desserts")  # noqa: E731

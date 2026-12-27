@@ -95,7 +95,8 @@ MaxTotal = Annotated[int | None, Field(
 @mcp.tool(annotations=READ)
 def search_restaurants(
     query: Annotated[str | None, Field(
-        description="Dish, cuisine or restaurant name, such as 'paneer biryani'. Leave out words like 'under 300'",
+        description="Dish, cuisine or restaurant name, such as 'paneer biryani'. Leave out words like 'under 300' or "
+                    "'protein rich': no dish is called that",
         max_length=100)] = None,
     cuisine: Annotated[str | None, Field(
         description="South Indian, North Indian, Chinese, Biryani, Street Food, Seafood, Healthy or Desserts")] = None,
@@ -172,7 +173,8 @@ def preview_order(max_total: MaxTotal = None) -> service.PreviewResult:
 def place_order(
     confirmation_id: Annotated[str, Field(description="The id from preview_order", max_length=100)],
     second_confirmation: Annotated[bool, Field(
-        description="Only for orders above 2,000 rupees, after the user said yes a second time")] = False,
+        description="Only for orders above 2,000 rupees: first call without this after the user's first yes, then ask "
+                    "once more, then call again with true")] = False,
 ) -> service.OrderView:
     """Place the order. Only call this after the user saw the preview and clearly said yes in a new message.
 

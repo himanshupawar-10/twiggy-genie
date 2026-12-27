@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 
 from tests.helpers import make_user
-from twiggy.commerce import cart, orders
+from twiggy.commerce import cart, orders, service
 from twiggy.commerce.errors import CommerceError
 from twiggy.commerce.models import Confirmation, Order, User, now
 from twiggy.db import transaction
@@ -137,3 +137,15 @@ def test_stated_limit_is_hard_but_profile_budget_warns():
         cart.add_rules(db, user, basket, max_total=300)
         with pytest.raises(CommerceError, check=lambda e: e.code == "OVER_PRICE_LIMIT"):
             orders.preview(db, user)
+
+
+def test_a_big_order_preview_explains_the_two_steps():
+    """An outside AI once collected both yeses before calling place_order, so its user was asked three times."""
+    with transaction() as db:
+        user = make_user(db)
+    service.add_to_cart(user.id, "D0001", 1)
+    assert "two yeses" not in service.preview_order(user.id).next_step
+    service.add_to_cart(user.id, "D0001", 9)
+    preview = service.preview_order(user.id)
+    assert preview.needs_second_confirmation and "Call place_order after the first one" in preview.next_step
+    assert "no payment" in preview.good_to_know
