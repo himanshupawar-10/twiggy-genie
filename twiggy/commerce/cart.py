@@ -1,14 +1,42 @@
-"""The cart: one per user, one restaurant at a time."""
+"""The cart: one per user, one restaurant at a time, and never an unsafe dish."""
+
+from collections.abc import Iterable
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from twiggy.commerce import safety
 from twiggy.commerce.catalog import get_dish
 from twiggy.commerce.errors import CommerceError
 from twiggy.commerce.geo import distance_km, travel_minutes
 from twiggy.commerce.models import Address, Cart, CartItem, Dish, User
 
 MAX_QUANTITY = 50
+
+
+def profile_rules(user: User) -> safety.Rules:
+    return safety.Rules(frozenset([user.diet]), frozenset(user.allergens), frozenset(user.other_allergies))
+
+
+def rules_for(user: User, cart: Cart) -> safety.Rules:
+    """The profile, plus anything stricter the user said for this order."""
+    return profile_rules(user).plus(diets=cart.extra_diets, allergens=cart.extra_allergens,
+                                    other_allergies=cart.extra_other_allergies)
+
+
+def add_rules(db: Session, user: User, cart: Cart, *, avoid: Iterable[str] = (), diet: str | None = None,
+              max_total: int | None = None) -> None:
+    """Remember rules said in chat for this order. They can tighten the profile, never loosen it."""
+    allergens, other = safety.parse_allergies(avoid)
+    cart.extra_allergens = sorted(set(cart.extra_allergens) | set(allergens))
+    cart.extra_other_allergies = sorted(set(cart.extra_other_allergies) | set(other))
+    if diet:
+        cart.extra_diets = sorted(set(cart.extra_diets) | {safety.parse_diet(diet)})
+    if max_total is not None:
+        if max_total < 1:
+            raise CommerceError("BAD_LIMIT", "The price limit must be at least ₹1.")
+        cart.max_total = max_total
+    db.flush()
 
 
 def get_cart(db: Session, user: User, *, lock: bool = False) -> Cart:
@@ -60,6 +88,7 @@ def add(db: Session, user: User, dish_id: str, quantity: int = 1, *, start_new_c
     check_quantity(quantity)
     cart = get_cart(db, user, lock=True)
     dish = get_dish(db, dish_id)
+    safety.require_safe(dish, rules_for(user, cart))
     check_available(db, user, dish)
 
     if cart.items and cart.items[0].dish.restaurant_id != dish.restaurant_id:
@@ -100,6 +129,8 @@ def update_item(db: Session, user: User, dish_id: str, *, quantity: int | None =
         new = get_dish(db, swap_to_dish_id)
         if new.restaurant_id != item.dish.restaurant_id:
             raise CommerceError("DIFFERENT_RESTAURANT", "A swap must be a dish from the same restaurant.")
+        # Check the new dish before removing the old one, so a refused swap changes nothing.
+        safety.require_safe(new, rules_for(user, cart))
         check_available(db, user, new)
         wanted = quantity or item.quantity
         member_id = item.member_id

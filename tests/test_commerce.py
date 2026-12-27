@@ -8,7 +8,10 @@ from twiggy.commerce import cart, catalog, orders
 from twiggy.commerce.catalog import Filters
 from twiggy.commerce.errors import CommerceError
 from twiggy.commerce.models import Restaurant, now
+from twiggy.commerce.safety import Rules
 from twiggy.db import transaction
+
+ANYTHING = Rules()
 
 
 @pytest.fixture
@@ -31,7 +34,7 @@ def test_eta_is_cooking_plus_travel(db):
 def test_every_filter_holds(db):
     address = cart.default_address(db, make_user(db))
     f = Filters(veg_only=True, max_price=300, max_eta_minutes=30, min_spice=3, min_rating=3.5)
-    found = catalog.search(db, address, f)
+    found, _ = catalog.search(db, address, f, ANYTHING)
     assert found
     for m in found:
         assert m.restaurant.city == "Bengaluru" and m.restaurant.is_open and m.restaurant.rating >= 3.5
@@ -41,7 +44,7 @@ def test_every_filter_holds(db):
 @pytest.mark.parametrize("query,expected", [("paneer biryanis", "Paneer Biryani"), ("Chicken Biryani", "Chicken Biryani")])
 def test_query_finds_dish_by_name(db, query, expected):
     address = cart.default_address(db, make_user(db, "Chennai"))
-    found = catalog.search(db, address, Filters(query=query))
+    found, _ = catalog.search(db, address, Filters(query=query), ANYTHING)
     assert found and all(expected in m.dish.name for m in found)
 
 
@@ -111,5 +114,5 @@ def test_orders_are_private(db):
 
 def test_spicy_in_the_query_becomes_a_filter(db):
     address = cart.default_address(db, make_user(db))
-    found = catalog.search(db, address, Filters(query="something spicy".replace("something ", "")))
+    found, _ = catalog.search(db, address, Filters(query="spicy"), ANYTHING)
     assert found and all(m.dish.spice_level >= 3 for m in found)

@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from twiggy.commerce import cart as carts
+from twiggy.commerce import safety
 from twiggy.commerce.errors import CommerceError
 from twiggy.commerce.models import Order, User, now
 
@@ -41,7 +42,9 @@ def create_from_cart(db: Session, user: User) -> Order:
     cart = carts.get_cart(db, user, lock=True)
     if not cart.items:
         raise CommerceError("EMPTY_CART", "The cart is empty. Add a dish first.")
+    rules = carts.rules_for(user, cart)
     for item in cart.items:
+        safety.require_safe(item.dish, rules)
         carts.check_available(db, user, item.dish)
     address = carts.default_address(db, user)
     order = Order(

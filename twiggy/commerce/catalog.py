@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from twiggy.commerce import safety
 from twiggy.commerce.errors import CommerceError
 from twiggy.commerce.geo import distance_km, travel_minutes
 from twiggy.commerce.models import Address, Dish, Restaurant
@@ -95,9 +96,12 @@ def understand(f: Filters) -> Filters:
     return f
 
 
-def search(db: Session, address: Address, f: Filters) -> list[Match]:
+def search(db: Session, address: Address, f: Filters, rules: safety.Rules) -> tuple[list[Match], int]:
+    """Safe matches, best first, and how many matches were left out because they are not safe."""
     f = understand(f)
-    return rank([m for m in city_dishes(db, address) if matches(m, f)], f)
+    found = [m for m in city_dishes(db, address) if matches(m, f)]
+    safe = [m for m in found if not safety.problems(m.dish, rules)]
+    return rank(safe, f), len(found) - len(safe)
 
 
 def get_restaurant(db: Session, restaurant_id: str) -> Restaurant:
