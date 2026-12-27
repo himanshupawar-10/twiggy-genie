@@ -4,7 +4,7 @@ from collections.abc import Iterable
 
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -12,7 +12,7 @@ from twiggy.commerce import safety
 from twiggy.commerce.catalog import get_dish
 from twiggy.commerce.errors import CommerceError
 from twiggy.commerce.geo import distance_km, travel_minutes
-from twiggy.commerce.models import Address, Cart, CartItem, Dish, GroupMember, User, now
+from twiggy.commerce.models import Address, Cart, CartItem, Dish, GroupMember, GroupOrder, User, now
 
 MAX_QUANTITY = 50
 ORDER_RULES_LAST = timedelta(hours=6)  # rules said for one order, if that order is never placed
@@ -74,6 +74,14 @@ def forget_order_rules(cart: Cart) -> None:
     cart.max_total = cart.rules_at = None
 
 
+def close_group(db: Session, cart: Cart, *, unless_from: str | None = None) -> None:
+    """End the link friends use. Called whenever the ticket they were adding to is gone, not when a dish is removed."""
+    query = update(GroupOrder).where(GroupOrder.host_id == cart.user_id, GroupOrder.closed_at.is_(None))
+    if unless_from:
+        query = query.where(GroupOrder.restaurant_id != unless_from)
+    db.execute(query.values(closed_at=now()))
+
+
 def default_address(db: Session, user: User) -> Address:
     address = db.scalar(select(Address).where(Address.user_id == user.id).order_by(Address.is_default.desc()))
     if not address:
@@ -125,6 +133,8 @@ def add(db: Session, user: User, dish_id: str, quantity: int = 1, *, start_new_c
                 "To start a new one, call again with start_new_cart=true.")
         cart.items.clear()
         db.flush()
+    if not member:
+        close_group(db, cart, unless_from=dish.restaurant_id)  # the host has moved to another restaurant
 
     same = next((i for i in cart.items if i.dish_id == dish.id and i.member is member), None)
     if same:
@@ -138,17 +148,22 @@ def add(db: Session, user: User, dish_id: str, quantity: int = 1, *, start_new_c
 
 
 def update_item(db: Session, user: User, dish_id: str, *, quantity: int | None = None,
-                swap_to_dish_id: str | None = None, member: GroupMember | None = None) -> Cart:
+                swap_to_dish_id: str | None = None, member: GroupMember | None = None,
+                for_person: str | None = None) -> Cart:
     """Change how many, remove (quantity 0), or swap one dish for another.
 
-    The host can change anyone's dish, their own first. A friend can change only their own.
+    A friend can change only their own dishes. The host can change anyone's: the friend named in for_person, or else
+    their own first.
     """
     cart = get_cart(db, user, lock=True)
     same_dish = [i for i in cart.items if i.dish_id == dish_id.strip().upper()]
     own = [i for i in same_dish if i.member is member]
+    if for_person and not member:
+        own = same_dish = [i for i in same_dish if i.member and i.member.name.lower() == for_person.strip().lower()]
     item = next(iter(own or (same_dish if not member else [])), None)
     if not item:
-        raise CommerceError("NOT_IN_CART", f"{dish_id} is not in the cart. Use view_cart to see what is.")
+        whose = f" for {for_person}" if for_person else ""
+        raise CommerceError("NOT_IN_CART", f"{dish_id} is not in the cart{whose}. Use view_cart to see what is.")
     if quantity is None and swap_to_dish_id is None:
         raise CommerceError("NOTHING_TO_CHANGE", "Give a new quantity, a dish to swap to, or both.")
     if quantity is not None:
@@ -175,6 +190,8 @@ def update_item(db: Session, user: User, dish_id: str, *, quantity: int | None =
 
 
 def clear(db: Session, cart: Cart) -> None:
+    """Start over: the ticket was ordered, or the user threw it away."""
     cart.items.clear()
     forget_order_rules(cart)
+    close_group(db, cart)
     db.flush()

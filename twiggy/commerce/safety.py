@@ -9,6 +9,7 @@ from twiggy.commerce.models import Dish, Restaurant
 
 ALLERGENS = ("dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut")
 DIETS = ("veg", "jain", "eggetarian", "nonveg")
+DIET_NAMES = {"veg": "vegetarian", "jain": "Jain"}
 
 # Everyday words for the dataset's seven labels. "nuts" is deliberately both kinds.
 _WORDS = {
@@ -78,7 +79,7 @@ def _fits_diet(dish: Dish, diet: str) -> bool:
 def problems(dish: Dish, rules: Rules) -> list[str]:
     """Why this dish is not safe for these rules. An empty list means every check passed."""
     found = [f"contains {a.replace('_', ' ')}" for a in sorted(set(dish.allergens) & rules.allergens)]
-    found += [f"is not {'vegetarian' if d == 'veg' else d}" for d in sorted(rules.diets) if not _fits_diet(dish, d)]
+    found += [f"is not {DIET_NAMES.get(d, d)}" for d in sorted(rules.diets) if not _fits_diet(dish, d)]
     # The dataset has no label for these, but the name can still give it away (Fish Fry).
     found += [f"looks like it contains {a}" for a in sorted(rules.other_allergies) if a in dish.name.lower()]
     return found

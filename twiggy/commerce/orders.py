@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from twiggy.commerce import cart as carts
 from twiggy.commerce import safety
 from twiggy.commerce.errors import CommerceError
-from twiggy.commerce.models import Address, Cart, Confirmation, GroupOrder, Order, User, now
+from twiggy.commerce.models import Address, Cart, Confirmation, Order, User, now
 
 # Seconds after ordering at which each stage begins. Sped up so a whole order takes four minutes.
 STAGES = [("PLACED", 0), ("ACCEPTED", 30), ("PREPARING", 60), ("OUT_FOR_DELIVERY", 150), ("DELIVERED", 240)]
@@ -132,8 +132,6 @@ def place(db: Session, user: User, confirmation_id: str, second_confirmation: bo
     db.flush()
     confirmation.state, confirmation.order_id = "USED", order.id
     carts.clear(db, cart)
-    db.execute(update(GroupOrder).where(GroupOrder.host_id == user.id, GroupOrder.closed_at.is_(None))
-               .values(closed_at=now()))
     return order
 
 

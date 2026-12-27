@@ -139,9 +139,12 @@ def update_cart_item(
         description="New total quantity. 'Make it two' is 2. Use 0 to remove the dish", ge=0, le=50)] = None,
     swap_to_dish_id: Annotated[str | None, Field(
         description="Replace the dish with this one from the same restaurant", max_length=20)] = None,
+    for_person: Annotated[str | None, Field(
+        description="In a group order, the friend whose dish to change. Leave out for the user's own", max_length=40)] = None,
 ) -> service.CartView:
     """Change something already in the cart: set how many, remove it, or swap it for another dish."""
-    return _call(service.update_cart_item, dish_id, quantity=quantity, swap_to_dish_id=swap_to_dish_id)
+    return _call(service.update_cart_item, dish_id, quantity=quantity, swap_to_dish_id=swap_to_dish_id,
+                 for_person=for_person)
 
 
 @mcp.tool(annotations=READ, meta=SHOWS_CARD)

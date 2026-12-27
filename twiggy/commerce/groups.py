@@ -5,7 +5,7 @@ import secrets
 from datetime import timedelta
 
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from twiggy.commerce import cart as carts
@@ -36,6 +36,7 @@ class FriendDish(BaseModel):
     veg_type: str
     spice_level: int
     rating: float
+    prep_minutes: int
     blocked_because: list[str]
     quantity: int  # how many this friend has added
 
@@ -86,8 +87,7 @@ def start(user_id: str, restaurant_id: str | None = None) -> GroupInfo:
             GroupOrder.host_id == user_id, GroupOrder.closed_at.is_(None), GroupOrder.expires_at > now(),
             GroupOrder.restaurant_id == restaurant.id))
         if not group:
-            db.execute(update(GroupOrder).where(GroupOrder.host_id == user_id, GroupOrder.closed_at.is_(None))
-                       .values(closed_at=now()))
+            carts.close_group(db, cart)
             group = GroupOrder(id=secrets.token_urlsafe(12), host_id=user_id, restaurant=restaurant,
                                expires_at=now() + LASTS)
             db.add(group)
@@ -110,6 +110,9 @@ def join(code: str, *, name: str, diet: str, allergens: list[str]) -> str:
             raise CommerceError("BAD_NAME", "Use just your first name: letters only, up to 15.")
         if len(group.members) >= MAX_FRIENDS:
             raise CommerceError("GROUP_FULL", f"This group order already has {MAX_FRIENDS} people.")
+        if any(m.name.lower() == name.strip().lower() for m in group.members):
+            raise CommerceError("NAME_TAKEN", f"Someone called {name.strip()} has already joined. Use another name, so the "
+                                              "host can tell you apart.")
         known, other = safety.parse_allergies(allergens)
         member = GroupMember(group_id=group.id, name=name.strip(), diet=safety.parse_diet(diet), allergens=known,
                              other_allergies=other)
@@ -129,7 +132,7 @@ def _friend_view(db: Session, group: GroupOrder, member: GroupMember) -> FriendV
         warnings=safety.warnings(safety.Rules(other_allergies=frozenset(member.other_allergies))),
         total=sum(i.dish.price * i.quantity for i in cart.items if i.member_id == member.id),
         dishes=[FriendDish(dish_id=d.id, name=d.name, price=d.price, veg_type=d.veg_type, spice_level=d.spice_level,
-                           rating=d.rating, blocked_because=safety.problems(d, rules), quantity=mine.get(d.id, 0))
+                           rating=d.rating, prep_minutes=d.prep_minutes, blocked_because=safety.problems(d, rules), quantity=mine.get(d.id, 0))
                 for d in group.restaurant.dishes])
 
 

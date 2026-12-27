@@ -201,11 +201,12 @@ def live_updates(user_id: UserId) -> StreamingResponse:
 
 class QuantityIn(BaseModel):
     quantity: int = Field(ge=0, le=carts.MAX_QUANTITY)
+    for_person: str | None = Field(default=None, max_length=40)  # the friend whose dish it is, on the host's ticket
 
 
 @router.put("/cart/items/{dish_id}")
 def set_quantity(dish_id: str, body: QuantityIn, user_id: UserId) -> service.CartView:
-    return service.update_cart_item(user_id, dish_id, quantity=body.quantity)
+    return service.update_cart_item(user_id, dish_id, quantity=body.quantity, for_person=body.for_person)
 
 
 @router.delete("/cart")

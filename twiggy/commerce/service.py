@@ -296,10 +296,11 @@ def add_to_cart(user_id: str, dish_id: str, quantity: int = 1, *, start_new_cart
 
 
 def update_cart_item(user_id: str, dish_id: str, *, quantity: int | None = None,
-                     swap_to_dish_id: str | None = None) -> CartView:
+                     swap_to_dish_id: str | None = None, for_person: str | None = None) -> CartView:
     with transaction() as db:
         user = _user(db, user_id)
-        return _cart(db, user, carts.update_item(db, user, dish_id, quantity=quantity, swap_to_dish_id=swap_to_dish_id))
+        return _cart(db, user, carts.update_item(db, user, dish_id, quantity=quantity, swap_to_dish_id=swap_to_dish_id,
+                                                 for_person=for_person))
 
 
 def view_cart(user_id: str) -> CartView:
@@ -330,6 +331,7 @@ def order_again(user_id: str, order_id: str) -> CartView:
             raise CommerceError("NOTHING_TO_REPEAT", "Every dish in that order was chosen by a friend.")
         cart.items.clear()
         cart.max_total = None  # a price limit was for the old cart; allergies and diets stay
+        carts.close_group(db, cart)
         db.flush()
         for item in mine:
             carts.add(db, user, item["dish_id"], item["quantity"])
