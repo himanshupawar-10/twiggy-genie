@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from twiggy.commerce.models import Dish, Restaurant
 from twiggy.config import ROOT
 from twiggy.db import Base, engine, transaction
+from twiggy.genie import store  # noqa: F401  (registers the chat tables)
 
 # Names are shown to an AI, so anything that does not look like a plain name is refused.
 PLAIN_NAME = re.compile(r"[A-Za-z0-9 &'()./-]{1,60}")

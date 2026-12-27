@@ -63,7 +63,7 @@ class EvalProfileIn(BaseModel):
 
 
 def _start_session(response: Response, token: str) -> None:
-    response.set_cookie(COOKIE, token, max_age=users.SESSION_DAYS * 86400, httponly=True, samesite="lax",
+    response.set_cookie(COOKIE, token, max_age=int(users.SESSION.total_seconds()), httponly=True, samesite="lax",
                         secure=settings().public_url.startswith("https"))
 
 
@@ -84,7 +84,7 @@ def options() -> dict:
 def sign_up(body: SignUpIn, response: Response) -> dict[str, str]:
     with transaction() as db:
         user = users.sign_up(db, **body.model_dump())
-        _start_session(response, users.create_token(db, user, kind="session", name="Website", days=users.SESSION_DAYS))
+        _start_session(response, users.create_token(db, user, kind="session", name="Website", lasts=users.SESSION))
         return {"name": user.name}
 
 
@@ -93,7 +93,7 @@ def log_in(body: LogInIn, response: Response) -> dict[str, str]:
     with transaction() as db:
         user = users.log_in(db, body.email, body.password)
         if user:
-            token = users.create_token(db, user, kind="session", name="Website", days=users.SESSION_DAYS)
+            token = users.create_token(db, user, kind="session", name="Website", lasts=users.SESSION)
     if not user:
         raise HTTPException(401, "Wrong email or password. After 5 wrong tries, wait 5 minutes.")
     _start_session(response, token)
@@ -145,7 +145,7 @@ class TokenIn(BaseModel):
 def create_token(body: TokenIn, user_id: UserId) -> dict[str, str]:
     with transaction() as db:
         return {"token": users.create_token(db, db.get(User, user_id), kind="app", name=body.name,
-                                            days=users.APP_TOKEN_DAYS)}
+                                            lasts=users.APP_TOKEN)}
 
 
 @router.delete("/me/tokens/{token_id}", status_code=204)

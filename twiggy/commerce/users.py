@@ -17,7 +17,7 @@ from twiggy.commerce.models import Address, Token, User, now
 _hasher = PasswordHasher()
 _DUMMY_HASH = _hasher.hash("nobody has this password")
 
-SESSION_DAYS, APP_TOKEN_DAYS, EVAL_TOKEN_DAYS = 14, 90, 7
+SESSION, APP_TOKEN, EVAL_TOKEN = timedelta(days=14), timedelta(days=90), timedelta(days=7)
 MAX_WRONG_PASSWORDS, LOCK_MINUTES = 5, 5
 EVAL_USERS_PER_HOUR = 1000
 
@@ -87,11 +87,11 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_token(db: Session, user: User, *, kind: str, name: str, days: int) -> str:
+def create_token(db: Session, user: User, *, kind: str, name: str, lasts: timedelta) -> str:
     """Returns the token once. Only its hash is kept, so a leaked database reveals nothing usable."""
     token = f"twg_{secrets.token_urlsafe(32)}"
     db.add(Token(user_id=user.id, token_hash=_hash(token), kind=kind, name=name.strip()[:40] or "App",
-                 expires_at=now() + timedelta(days=days)))
+                 expires_at=now() + lasts))
     db.flush()
     return token
 
@@ -125,4 +125,4 @@ def create_eval_user(db: Session, *, diet: str, allergens: list[str], city: str,
     db.add(user)
     db.flush()
     set_address(db, user, city=city)
-    return create_token(db, user, kind="app", name="Test token", days=EVAL_TOKEN_DAYS)
+    return create_token(db, user, kind="app", name="Test token", lasts=EVAL_TOKEN)
