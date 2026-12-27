@@ -5,19 +5,37 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.applications import Starlette
+from starlette.routing import Route
+from starlette.types import Receive, Scope, Send
 
 from twiggy.commerce import api as commerce_api
 from twiggy.commerce.errors import CommerceError
 from twiggy.config import ROOT
-from twiggy.mcp_server.server import mcp, mcp_app
+from twiggy.mcp_server.server import build_mcp_app
 
 DIST = ROOT / "frontend" / "dist"
 
 
+class McpEndpoint:
+    """Passes /mcp requests to the MCP app, with its token check in front.
+
+    The MCP app is built at startup because the SDK allows each one to be started only once.
+    """
+
+    app: Starlette
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        await self.app(scope, receive, send)
+
+
+mcp_endpoint = McpEndpoint()
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # A mounted app's own lifespan never runs, so the MCP session manager is started here.
-    async with mcp.session_manager.run():
+    mcp_endpoint.app = build_mcp_app()
+    async with mcp_endpoint.app.router.lifespan_context(mcp_endpoint.app):
         yield
 
 
@@ -36,8 +54,8 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-# The SDK's own route, added directly so the endpoint is exactly /mcp with no redirect.
-app.router.routes.extend(mcp_app.routes)
+# A plain route, not a mount, so the endpoint is exactly /mcp with no redirect.
+app.router.routes.append(Route("/mcp", endpoint=mcp_endpoint))
 
 if DIST.exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
