@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 import httpx2
 
 from main import app, lifespan
+from twiggy.genie import store
 from twiggy.genie.llm import Call, Step
 
 
@@ -134,6 +135,14 @@ async def test_failure_is_reported_and_chat_recovers():
 async def test_endless_loop_is_stopped():
     async with genie(*[("view_cart", {})] * 11, "I had to stop.", email="g7@example.com") as say:
         assert (await say("loop"))[-1]["tool_calls"] == 11
+
+
+async def test_daily_limits(monkeypatch):
+    for limit in ("DAILY_MESSAGES", "DAILY_MESSAGES_ALL"):
+        with monkeypatch.context() as patch:
+            patch.setattr(store, limit, 0)
+            async with genie("never said", email=f"{limit.lower()}@example.com") as say:
+                assert await say("hi") == [] and say.llm.inputs == []
 
 
 async def test_long_chats_are_summarised():

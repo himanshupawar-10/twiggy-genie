@@ -8,7 +8,8 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from twiggy.commerce.models import new_id, now
 from twiggy.db import Base
 
-DAILY_MESSAGES = 100
+DAILY_MESSAGES = 100  # per user
+DAILY_MESSAGES_ALL = 2000  # for the whole site, so many new accounts cannot run up the AI bill
 LEASE = timedelta(seconds=60)
 
 
@@ -66,9 +67,11 @@ def entries(db: Session, chat_id: str, after: int = 0) -> list[Entry]:
     return list(db.scalars(select(Entry).where(Entry.chat_id == chat_id, Entry.id > after).order_by(Entry.id)))
 
 
-def messages_today(db: Session, user_id: str) -> int:
-    return db.scalar(select(func.count()).select_from(Entry).join(Chat).where(
-        Chat.user_id == user_id, Entry.kind == "user", Entry.created_at > now() - timedelta(days=1)))
+def limit_reached(db: Session, user_id: str) -> bool:
+    today = select(func.count()).select_from(Entry).join(Chat).where(
+        Entry.kind == "user", Entry.created_at > now() - timedelta(days=1))
+    return (db.scalar(today.where(Chat.user_id == user_id)) >= DAILY_MESSAGES
+            or db.scalar(today) >= DAILY_MESSAGES_ALL)
 
 
 def start_work(chat: Chat) -> bool:

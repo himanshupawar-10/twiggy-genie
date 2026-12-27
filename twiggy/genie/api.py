@@ -58,8 +58,8 @@ def send_message(chat_id: str, body: MessageIn, user_id: UserId, request: Reques
         chat = store.own_chat(db, user_id, chat_id)
         if not chat:
             raise HTTPException(404, "No such chat.")
-        if store.messages_today(db, user_id) >= store.DAILY_MESSAGES:
-            raise HTTPException(429, "You have reached today's message limit. Please come back tomorrow.")
+        if store.limit_reached(db, user_id):
+            raise HTTPException(429, "Genie has reached today's message limit. Please come back tomorrow.")
         store.add_entry(db, chat_id, "user", {"text": body.text.strip()})
         started = store.start_work(chat)
     if not started:
