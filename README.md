@@ -152,9 +152,9 @@ say so. The reasons are listed in [evals/cases.py](evals/cases.py).
 | Harder cases: task success | 13 of 16 | 15 of 16 | 16 of 16 | 20 of 20 |
 | Constraint violations | 0 | 0 | 0 | 0 |
 | Average tool calls per conversation | 1.8 | 2.5 | 2.4 | 2.6 |
-| Time to a full answer, median | 3.0 s | 3.1 s | 3.3 s | 3.8 s |
-| Time to a full answer, 95th percentile | 5.8 s | 6.5 s | 7.0 s | 7.7 s |
-| Average cost per conversation | $0.0037 | $0.0045 | $0.0109 | $0.0115 |
+| Time to a full answer, median | 3.0 s | 3.1 s | 3.3 s | 4.6 s |
+| Time to a full answer, 95th percentile | 5.8 s | 6.5 s | 7.0 s | 8.8 s |
+| Average cost per conversation | $0.0037 | $0.0045 | $0.0109 | $0.0117 |
 
 Each run writes a full report with every conversation to `evals/results/`.
 
@@ -172,7 +172,8 @@ asked three times. And speech turned "order status" into "order order dishna". A
 
 **How far to trust this.** We fixed problems that these same conversations revealed, so expect somewhat lower success on
 requests nobody has tried. The first `gpt-6-sol` column scored the same on two runs in a row; the others are single runs.
-The first run did not check the language of replies.
+The first run did not check the language of replies. The last one ran while
+our tests were using the same computer, which makes its times look a little worse.
 
 ## Deploy
 
@@ -184,6 +185,10 @@ The first run did not check the language of replies.
 
 ## Known limits
 
+- After a quiet spell the host has to start the app again, so one click can take a few seconds. Buttons show that they
+  are working.
+- Many dishes in the dataset share a name and a price within one restaurant. We show the rating and cooking time to tell
+  them apart; four dishes still have an exact twin.
 - Order stages are simulated by a clock: a whole order takes four minutes.
 - Delivery time uses straight-line distance at 28 km/h, a number chosen to suit this dataset, not a traffic measurement.
 - Restaurants label seven allergens. For any other allergy Twiggy says plainly that it cannot check.

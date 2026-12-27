@@ -61,6 +61,10 @@ last step depends on the app asking its user.
 In a group order, each dish is checked against the rules of the friend who will eat it. It must also avoid the host's
 allergies, because group food gets shared.
 
+The link friends use ends with the ticket it belongs to: when the host orders, clears the ticket, repeats an old order or
+moves to another restaurant, and after three hours at the latest. Only removing dishes keeps it open. Otherwise a friend
+could drop food into a cart the host has already emptied.
+
 ## How Genie works
 
 One agent in a loop ([agent.py](twiggy/genie/agent.py)). At each step it gets the instructions, the conversation, and live
@@ -87,7 +91,7 @@ folded into a summary. Allergies and limits are never kept only in a summary: th
 ## Live updates
 
 An order's stage is worked out from the time it was placed, so nothing needs to run in the background and a restart cannot
-leave an order stuck. Each open page holds one stream (server-sent events). The server looks at the cart and latest order
+leave an order stuck. Each open page holds one stream (server-sent events). The server looks at the cart and latest orders
 every 1.5 seconds and pushes what changed, including changes made by an outside AI app or a friend. Streams end after four
 minutes, before the host cuts them, and the browser reconnects by itself.
 
