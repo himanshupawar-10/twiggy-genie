@@ -5,7 +5,7 @@ Order food by chatting, from Twiggy's own website or from any AI app that speaks
 Say "something spicy, veg, under ₹300, in 30 minutes, no peanuts". Genie finds a dish, checks it against your diet and
 allergies, shows you a preview, and waits for your yes.
 
-**Live site:** not deployed yet.
+**Live site:** https://twiggy-genie-zeta-ruddy.vercel.app
 
 ## What is inside
 
@@ -21,7 +21,7 @@ They run as one app. [ARCHITECTURE.md](ARCHITECTURE.md) explains how it works an
 ## Get a test token
 
 ```bash
-curl -X POST https://YOUR-SITE/api/eval/token \
+curl -X POST https://twiggy-genie-zeta-ruddy.vercel.app/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
@@ -38,10 +38,10 @@ With your own account, create a token on the site under **Profile, Order from ot
 
 ## Connect an AI app
 
-The server is `https://YOUR-SITE/mcp`, over Streamable HTTP. For Claude Code:
+The server is `https://twiggy-genie-zeta-ruddy.vercel.app/mcp`, over Streamable HTTP. For Claude Code:
 
 ```bash
-claude mcp add --transport http twiggy https://YOUR-SITE/mcp --header "Authorization: Bearer YOUR_TOKEN"
+claude mcp add --transport http twiggy https://twiggy-genie-zeta-ruddy.vercel.app/mcp --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
 | Tool | What it does |
