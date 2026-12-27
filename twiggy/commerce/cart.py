@@ -9,7 +9,7 @@ from twiggy.commerce import safety
 from twiggy.commerce.catalog import get_dish
 from twiggy.commerce.errors import CommerceError
 from twiggy.commerce.geo import distance_km, travel_minutes
-from twiggy.commerce.models import Address, Cart, CartItem, Dish, User
+from twiggy.commerce.models import Address, Cart, CartItem, Dish, GroupMember, User
 
 MAX_QUANTITY = 50
 
@@ -22,6 +22,18 @@ def rules_for(user: User, cart: Cart) -> safety.Rules:
     """The profile, plus anything stricter the user said for this order."""
     return profile_rules(user).plus(diets=cart.extra_diets, allergens=cart.extra_allergens,
                                     other_allergies=cart.extra_other_allergies)
+
+
+def rules_for_eater(user: User, cart: Cart, member: GroupMember | None) -> safety.Rules:
+    """The rules for one dish, which depend on who will eat it.
+
+    A friend's dish must suit the friend, and must also avoid the host's allergies, because group food gets shared.
+    """
+    host = rules_for(user, cart)
+    if not member:
+        return host
+    return safety.Rules(frozenset([member.diet]), host.allergens | set(member.allergens),
+                        host.other_allergies | set(member.other_allergies))
 
 
 def add_rules(db: Session, user: User, cart: Cart, *, avoid: Iterable[str] = (), diet: str | None = None,
@@ -84,11 +96,11 @@ def check_available(db: Session, user: User, dish: Dish) -> None:
 
 
 def add(db: Session, user: User, dish_id: str, quantity: int = 1, *, start_new_cart: bool = False,
-        member_id: str | None = None) -> Cart:
+        member: GroupMember | None = None) -> Cart:
     check_quantity(quantity)
     cart = get_cart(db, user, lock=True)
     dish = get_dish(db, dish_id)
-    safety.require_safe(dish, rules_for(user, cart))
+    safety.require_safe(dish, rules_for_eater(user, cart, member))
     check_available(db, user, dish)
 
     if cart.items and cart.items[0].dish.restaurant_id != dish.restaurant_id:
@@ -101,21 +113,27 @@ def add(db: Session, user: User, dish_id: str, quantity: int = 1, *, start_new_c
         cart.items.clear()
         db.flush()
 
-    same = next((i for i in cart.items if i.dish_id == dish.id and i.member_id == member_id), None)
+    same = next((i for i in cart.items if i.dish_id == dish.id and i.member is member), None)
     if same:
         check_quantity(same.quantity + quantity)
         same.quantity += quantity
     else:
-        cart.items.append(CartItem(dish=dish, dish_id=dish.id, quantity=quantity, member_id=member_id))
+        cart.items.append(CartItem(dish=dish, dish_id=dish.id, quantity=quantity, member=member,
+                                   member_id=member and member.id))
     db.flush()
     return cart
 
 
 def update_item(db: Session, user: User, dish_id: str, *, quantity: int | None = None,
-                swap_to_dish_id: str | None = None) -> Cart:
-    """Change how many, remove (quantity 0), or swap one dish for another."""
+                swap_to_dish_id: str | None = None, member: GroupMember | None = None) -> Cart:
+    """Change how many, remove (quantity 0), or swap one dish for another.
+
+    The host can change anyone's dish, their own first. A friend can change only their own.
+    """
     cart = get_cart(db, user, lock=True)
-    item = next((i for i in cart.items if i.dish_id == dish_id.strip().upper()), None)
+    same_dish = [i for i in cart.items if i.dish_id == dish_id.strip().upper()]
+    own = [i for i in same_dish if i.member is member]
+    item = next(iter(own or (same_dish if not member else [])), None)
     if not item:
         raise CommerceError("NOT_IN_CART", f"{dish_id} is not in the cart. Use view_cart to see what is.")
     if quantity is None and swap_to_dish_id is None:
@@ -130,13 +148,13 @@ def update_item(db: Session, user: User, dish_id: str, *, quantity: int | None =
         if new.restaurant_id != item.dish.restaurant_id:
             raise CommerceError("DIFFERENT_RESTAURANT", "A swap must be a dish from the same restaurant.")
         # Check the new dish before removing the old one, so a refused swap changes nothing.
-        safety.require_safe(new, rules_for(user, cart))
+        safety.require_safe(new, rules_for_eater(user, cart, item.member))
         check_available(db, user, new)
         wanted = quantity or item.quantity
-        member_id = item.member_id
+        eater = item.member
         cart.items.remove(item)
         db.flush()
-        return add(db, user, new.id, wanted, member_id=member_id)
+        return add(db, user, new.id, wanted, member=eater)
     else:
         item.quantity = quantity
     db.flush()

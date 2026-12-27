@@ -18,7 +18,7 @@ from mcp_types import ToolAnnotations
 from pydantic import Field
 from starlette.applications import Starlette
 
-from twiggy.commerce import service, users
+from twiggy.commerce import groups, service, users
 from twiggy.commerce.catalog import Filters
 from twiggy.commerce.errors import CommerceError
 from twiggy.config import settings
@@ -192,6 +192,18 @@ def get_my_profile() -> service.ProfileView:
 def get_order_history(limit: Annotated[int, Field(ge=1, le=20)] = 5) -> service.HistoryResult:
     """Show past orders and the user's usual dish. Use this for 'the usual' or 'same as last time'."""
     return _call(service.order_history, limit)
+
+
+@mcp.tool(annotations=CHANGE)
+def start_group_order(
+    restaurant_id: Annotated[str | None, Field(
+        description="Leave out to use the restaurant already in the cart", max_length=20)] = None,
+) -> groups.GroupInfo:
+    """Get a link to share with friends, so each adds their own dishes to this cart. The user still confirms and orders.
+
+    Each friend's dishes are checked against that friend's own diet and allergies.
+    """
+    return _call(groups.start, restaurant_id)
 
 
 def build_mcp_app() -> Starlette:

@@ -83,6 +83,7 @@ class CartLine(BaseModel):
     quantity: int
     price: int
     line_total: int
+    for_person: str | None = Field(default=None, description="The friend who added this in a group order")
 
 
 class CartView(BaseModel):
@@ -166,13 +167,17 @@ def _restaurant(r: Restaurant, km: float) -> dict:
             "rating": r.rating, "distance_km": km, "open_hours": r.open_hours, "is_open": r.is_open}
 
 
-def _safety_checks(cart: Cart, rules: safety.Rules) -> list[str]:
+def _safety_checks(user: User, cart: Cart, rules: safety.Rules) -> list[str]:
     """The safety receipt. Each line is a check that ran on these dishes, worded no stronger than the data allows."""
-    if not cart.items or any(safety.problems(i.dish, rules) for i in cart.items):
+    if not cart.items or any(
+            safety.problems(i.dish, carts.rules_for_eater(user, cart, i.member)) for i in cart.items):
         return []
     diets = {"veg": "vegetarian", "jain": "Jain friendly", "eggetarian": "vegetarian or egg"}
-    checks = [f"Every dish is marked {diets[d]}" for d in sorted(rules.diets) if d in diets]
+    whose = "Every dish of yours" if any(i.member for i in cart.items) else "Every dish"
+    checks = [f"{whose} is marked {diets[d]}" for d in sorted(rules.diets) if d in diets]
     checks += [f"No {a.replace('_', ' ')} listed in any dish" for a in sorted(rules.allergens)]
+    friends = {i.member.id: i.member.name for i in cart.items if i.member}
+    checks += [f"{name}'s dishes fit {name}'s own diet and allergies" for name in friends.values()]
     total = carts.cart_total(cart)
     if cart.max_total and total <= cart.max_total:
         checks.append(f"₹{total} is within your ₹{cart.max_total} limit")
@@ -186,10 +191,10 @@ def _cart(db: Session, user: User, cart: Cart) -> CartView:
     return CartView(
         restaurant_id=r and r.id, restaurant_name=r and r.name,
         items=[CartLine(dish_id=i.dish_id, name=i.dish.name, veg_type=i.dish.veg_type, quantity=i.quantity, price=i.dish.price,
-                        line_total=i.dish.price * i.quantity) for i in cart.items],
+                        line_total=i.dish.price * i.quantity, for_person=i.member and i.member.name) for i in cart.items],
         total=carts.cart_total(cart), eta_minutes=carts.cart_eta(cart, carts.default_address(db, user)),
         diets_applied=sorted(rules.diets), allergens_avoided=sorted(rules.allergens | rules.other_allergies),
-        price_limit=cart.max_total, safety_checks=_safety_checks(cart, rules), warnings=([budget] if budget else []) + safety.warnings(rules))
+        price_limit=cart.max_total, safety_checks=_safety_checks(user, cart, rules), warnings=([budget] if budget else []) + safety.warnings(rules))
 
 
 def _order(order: Order) -> OrderView:
@@ -334,7 +339,7 @@ def order_history(user_id: str, limit: int = 5) -> HistoryResult:
         past = orders.history(db, _user(db, user_id), 50)
         # Count orders, not portions: one big party order is not a habit.
         counts = Counter((i["dish_id"], i["name"], o.restaurant.name) for o in past if not o.cancelled_at
-                         for i in o.items)
+                         for i in o.items if not i.get("for_person"))
         top = counts.most_common(1)
         usual = None
         if top and top[0][1] >= 2:

@@ -21,7 +21,8 @@ def _cart(c: dict) -> str:
     if not c["items"]:
         return "The cart is empty."
     lines = [f"Cart from {c['restaurant_name']} ({c['restaurant_id']}):"]
-    lines += [f"{i['quantity']} x {i['dish_id']} {i['name']} at ₹{i['price']} = ₹{i['line_total']}" for i in c["items"]]
+    lines += [f"{i['quantity']} x {i['dish_id']} {i['name']} at ₹{i['price']} = ₹{i['line_total']}"
+              + (f" (for {i['for_person']})" if i["for_person"] else "") for i in c["items"]]
     lines.append(f"Total ₹{c['total']}, arrives in about {c['eta_minutes']} min")
     if c["price_limit"]:
         lines.append(f"Limit for this order: ₹{c['price_limit']}")
@@ -83,4 +84,5 @@ def label(tool: str, a: dict) -> str:
             return f"Adding {a.get('quantity', 1)} to the cart"
     return {"get_menu": "Reading the menu", "view_cart": "Checking the cart", "preview_order": "Preparing a preview",
             "place_order": "Placing the order", "track_order": "Checking the order", "cancel_order": "Cancelling",
-            "get_my_profile": "Checking your profile", "get_order_history": "Looking at past orders"}.get(tool, tool)
+            "get_my_profile": "Checking your profile", "get_order_history": "Looking at past orders",
+            "start_group_order": "Making a link for friends"}.get(tool, tool)

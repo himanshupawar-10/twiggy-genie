@@ -112,6 +112,34 @@ class Cart(Base):
         back_populates="cart", cascade="all, delete-orphan", order_by="CartItem.created_at")
 
 
+class GroupOrder(Base):
+    """A shared link that lets friends add dishes to one person's cart. The id is the secret in the link."""
+
+    __tablename__ = "group_orders"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    host_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    restaurant: Mapped[Restaurant] = relationship()
+    members: Mapped[list["GroupMember"]] = relationship(order_by="GroupMember.created_at")
+
+
+class GroupMember(Base):
+    """A friend in a group order. They have no account; their id is known only to their own browser."""
+
+    __tablename__ = "group_members"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    group_id: Mapped[str] = mapped_column(ForeignKey("group_orders.id"), index=True)
+    name: Mapped[str]
+    diet: Mapped[str]
+    allergens: Mapped[list[str]] = mapped_column(JSON)
+    other_allergies: Mapped[list[str]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class CartItem(Base):
     __tablename__ = "cart_items"
     __table_args__ = (UniqueConstraint("cart_id", "dish_id", "member_id",
@@ -121,10 +149,12 @@ class CartItem(Base):
     cart_id: Mapped[str] = mapped_column(ForeignKey("carts.id"), index=True)
     dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"))
     quantity: Mapped[int]
-    member_id: Mapped[str | None]  # set when a friend added it in a group order
+    # Set when a friend added it in a group order.
+    member_id: Mapped[str | None] = mapped_column(ForeignKey("group_members.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     cart: Mapped[Cart] = relationship(back_populates="items")
     dish: Mapped[Dish] = relationship()
+    member: Mapped[GroupMember | None] = relationship()
 
 
 class Confirmation(Base):

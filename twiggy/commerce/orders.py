@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from twiggy.commerce import cart as carts
 from twiggy.commerce import safety
 from twiggy.commerce.errors import CommerceError
-from twiggy.commerce.models import Address, Cart, Confirmation, Order, User, now
+from twiggy.commerce.models import Address, Cart, Confirmation, GroupOrder, Order, User, now
 
 # Seconds after ordering at which each stage begins. Sped up so a whole order takes four minutes.
 STAGES = [("PLACED", 0), ("ACCEPTED", 30), ("PREPARING", 60), ("OUT_FOR_DELIVERY", 150), ("DELIVERED", 240)]
@@ -46,9 +46,8 @@ def check_cart(db: Session, user: User, cart: Cart) -> None:
     """Everything that must be true to order this cart. Run at preview and again when ordering."""
     if not cart.items:
         raise CommerceError("EMPTY_CART", "The cart is empty. Add a dish first.")
-    rules = carts.rules_for(user, cart)
     for item in cart.items:
-        safety.require_safe(item.dish, rules)
+        safety.require_safe(item.dish, carts.rules_for_eater(user, cart, item.member))
         carts.check_available(db, user, item.dish)
     total = carts.cart_total(cart)
     if cart.max_total is not None and total > cart.max_total:
@@ -121,8 +120,8 @@ def place(db: Session, user: User, confirmation_id: str, second_confirmation: bo
         id="ORD-" + secrets.token_hex(4).upper(),
         user_id=user.id,
         restaurant=cart.items[0].dish.restaurant,
-        items=[{"dish_id": i.dish_id, "name": i.dish.name, "quantity": i.quantity, "price": i.dish.price}
-               for i in cart.items],
+        items=[{"dish_id": i.dish_id, "name": i.dish.name, "quantity": i.quantity, "price": i.dish.price,
+                "for_person": i.member and i.member.name} for i in cart.items],
         address={"label": address.label, "line": address.line, "city": address.city},
         total=confirmation.total,
         eta_minutes=carts.cart_eta(cart, address),
@@ -132,6 +131,8 @@ def place(db: Session, user: User, confirmation_id: str, second_confirmation: bo
     db.flush()
     confirmation.state, confirmation.order_id = "USED", order.id
     carts.clear(db, cart)
+    db.execute(update(GroupOrder).where(GroupOrder.host_id == user.id, GroupOrder.closed_at.is_(None))
+               .values(closed_at=now()))
     return order
 
 

@@ -6,12 +6,12 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from anyio.to_thread import run_sync
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 
 from twiggy.commerce import cart as carts
-from twiggy.commerce import safety, service, users
+from twiggy.commerce import groups, safety, service, users
 from twiggy.commerce.geo import AREAS
 from twiggy.commerce.models import User
 from twiggy.config import settings
@@ -208,3 +208,39 @@ def order_history(user_id: UserId) -> service.HistoryResult:
 @router.post("/orders/{order_id}/cancel")
 def cancel_order(order_id: str, user_id: UserId) -> service.OrderView:
     return service.cancel_order(user_id, order_id)
+
+
+# ---------- group orders ----------
+
+class FriendIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    diet: str = "nonveg"
+    allergens: list[str] = Field(default=[], max_length=20)
+
+
+FriendKey = Annotated[str, Header(alias="X-Friend-Key")]
+
+
+@router.post("/group", status_code=201)
+def start_group(user_id: UserId) -> groups.GroupInfo:
+    return groups.start(user_id)
+
+
+@router.get("/group/{code}")
+def look_at_group(code: str) -> groups.GroupInfo:
+    return groups.look(code)
+
+
+@router.post("/group/{code}/friends", status_code=201)
+def join_group(code: str, body: FriendIn) -> dict[str, str]:
+    return {"key": groups.join(code, **body.model_dump())}
+
+
+@router.get("/group/{code}/menu")
+def group_menu(code: str, key: FriendKey) -> groups.FriendView:
+    return groups.friend_view(code, key)
+
+
+@router.put("/group/{code}/items/{dish_id}")
+def set_friend_quantity(code: str, dish_id: str, body: QuantityIn, key: FriendKey) -> groups.FriendView:
+    return groups.set_quantity(code, key, dish_id, body.quantity)
