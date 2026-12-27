@@ -51,7 +51,7 @@ export interface Me {
   diet: string
   budget: number | null
   allergens: string[]
-  address: Address
+  address: Address & { lat: number; lng: number }
 }
 
 export interface Options {

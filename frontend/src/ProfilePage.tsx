@@ -12,7 +12,7 @@ interface AppToken {
 export default function ProfilePage({ me, onSaved }: { me: Me; onSaved: () => Promise<void> }) {
   const [options, setOptions] = useState<Options>()
   const [food, setFood] = useState<Food>({ diet: me.diet, allergens: me.allergens, budget: me.budget })
-  const [address, setAddress] = useState<AddressInput>({ city: me.address.city, line: me.address.line })
+  const [address, setAddress] = useState<AddressInput>(me.address)
   const [note, setNote] = useState('')
 
   useEffect(() => {

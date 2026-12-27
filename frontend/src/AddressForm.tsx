@@ -40,7 +40,7 @@ export default function AddressForm({ options, address, onChange }: {
           Area
           <select value={address.area ?? ''} onChange={(event) =>
             onChange({ city: address.city, line: address.line, area: event.target.value || undefined })}>
-            <option value="">{address.lat ? 'My location' : 'City centre'}</option>
+            <option value="">{address.lat ? 'Pinned location' : 'City centre'}</option>
             {options.cities[address.city].map((area) => <option key={area}>{area}</option>)}
           </select>
         </label>

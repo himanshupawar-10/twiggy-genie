@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,6 +20,12 @@ class Settings(BaseSettings):
     azure_openai_api_key: str = ""
     azure_deployment_mini: str = ""
     azure_deployment_sol: str = ""
+
+    @field_validator("azure_openai_base_url")
+    @classmethod
+    def add_api_path(cls, url: str) -> str:
+        """Azure shows the address without the path the OpenAI client needs, so both forms are accepted."""
+        return url if not url or "/openai/" in url else url.rstrip("/") + "/openai/v1/"
 
 
 @lru_cache

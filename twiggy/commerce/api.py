@@ -122,7 +122,8 @@ def me(user_id: UserId) -> dict:
         address = carts.default_address(db, user)
         return {"name": user.name, "email": user.email, "diet": user.diet, "budget": user.budget,
                 "allergens": user.allergens + user.other_allergies,
-                "address": {"label": address.label, "line": address.line, "city": address.city}}
+                "address": {"label": address.label, "line": address.line, "city": address.city,
+                            "lat": address.lat, "lng": address.lng}}
 
 
 @router.put("/me/profile", status_code=204)
