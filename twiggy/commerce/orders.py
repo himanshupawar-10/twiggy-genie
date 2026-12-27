@@ -16,6 +16,7 @@ from twiggy.commerce.models import Address, Cart, Confirmation, Order, User, now
 # Seconds after ordering at which each stage begins. Sped up so a whole order takes four minutes.
 STAGES = [("PLACED", 0), ("ACCEPTED", 30), ("PREPARING", 60), ("OUT_FOR_DELIVERY", 150), ("DELIVERED", 240)]
 CONFIRMATION_MINUTES = 10
+SECOND_YES_ABOVE = 2000  # rupees
 CANCEL_SECONDS = dict(STAGES)["PREPARING"]
 
 
@@ -49,6 +50,18 @@ def check_cart(db: Session, user: User, cart: Cart) -> None:
     for item in cart.items:
         safety.require_safe(item.dish, rules)
         carts.check_available(db, user, item.dish)
+    total = carts.cart_total(cart)
+    if cart.max_total is not None and total > cart.max_total:
+        raise CommerceError("OVER_PRICE_LIMIT", f"The cart is ₹{total}, over the ₹{cart.max_total} limit the user gave "
+                                                "for this order. Change the cart, or ask the user for a new limit.")
+
+
+def budget_warning(user: User, cart: Cart) -> str | None:
+    """The profile budget is a usual amount, not a hard limit, so going over it is pointed out."""
+    total = carts.cart_total(cart)
+    if user.budget and total > user.budget:
+        return f"₹{total} is above the usual budget of ₹{user.budget}. Tell the user before they confirm."
+    return None
 
 
 def fingerprint(cart: Cart, address: Address) -> str:
@@ -74,8 +87,12 @@ def preview(db: Session, user: User) -> Confirmation:
     return confirmation
 
 
-def place(db: Session, user: User, confirmation_id: str) -> Order:
-    """The only way an order can be created."""
+def place(db: Session, user: User, confirmation_id: str, second_confirmation: bool = False) -> Order | None:
+    """The only way an order can be created.
+
+    Above ₹2,000 the first call orders nothing: it records the first yes and returns None. Only a later call
+    with second_confirmation=True orders. A plain retry of the first call never counts as the second yes.
+    """
     # Locking the row means two requests with the same id are handled one after the other.
     confirmation = db.scalar(select(Confirmation).where(
         Confirmation.id == confirmation_id.strip(), Confirmation.user_id == user.id).with_for_update())
@@ -95,6 +112,10 @@ def place(db: Session, user: User, confirmation_id: str) -> Order:
     if fingerprint(cart, address) != confirmation.fingerprint:
         raise CommerceError("CART_CHANGED", f"Nothing was ordered: the cart or address changed after the preview. {again}")
     check_cart(db, user, cart)
+
+    if confirmation.total > SECOND_YES_ABOVE and not (second_confirmation and confirmation.first_yes_at):
+        confirmation.first_yes_at = confirmation.first_yes_at or now()
+        return None
 
     order = Order(
         id="ORD-" + secrets.token_hex(4).upper(),
