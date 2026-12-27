@@ -9,6 +9,7 @@ export interface Line {
   quantity: number
   price: number
   line_total: number
+  for_person?: string | null
 }
 
 export interface Address {
@@ -87,10 +88,10 @@ export class ApiError extends Error {
   }
 }
 
-async function request(method: string, path: string, body?: unknown): Promise<Response> {
+async function request(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
   const response = await fetch(`/api${path}`, {
     method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: body === undefined ? headers : { ...headers, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!response.ok) {
@@ -101,8 +102,8 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
   return response
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const response = await request(method, path, body)
+export async function api<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
+  const response = await request(method, path, body, headers)
   return response.status === 204 ? (undefined as T) : response.json()
 }
 

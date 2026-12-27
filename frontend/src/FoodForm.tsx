@@ -15,10 +15,11 @@ const DIETS: Record<string, string> = {
 }
 
 /** Diet, allergies and budget. Used when signing up and on the profile page. */
-export default function FoodForm({ options, food, onChange }: {
+export default function FoodForm({ options, food, onChange, withBudget = true }: {
   options: Options
   food: Food
   onChange: (food: Food) => void
+  withBudget?: boolean
 }) {
   const known = options.allergens
   const [other, setOther] = useState(food.allergens.filter((a) => !known.includes(a)).join(', '))
@@ -62,11 +63,11 @@ export default function FoodForm({ options, food, onChange }: {
         </label>
         <p className="hint">Twiggy blocks the seven above in every order. Restaurants do not label others, so we warn you instead.</p>
       </fieldset>
-      <label className="field">
+      {withBudget && <label className="field">
         Usual budget for an order, in ₹ (optional)
         <input type="number" min={1} value={food.budget ?? ''}
           onChange={(event) => onChange({ ...food, budget: event.target.value ? Number(event.target.value) : null })} />
-      </label>
+      </label>}
     </>
   )
 }

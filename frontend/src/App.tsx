@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type Me } from './api'
 import ChatPage from './ChatPage'
+import GroupPage from './GroupPage'
 import ProfilePage from './ProfilePage'
 import Welcome from './Welcome'
 
 export default function App() {
+  const group = location.pathname.match(/^\/group\/([\w-]+)$/)
+  return group ? <GroupPage code={group[1]} /> : <Signed />
+}
+
+function Signed() {
   const [me, setMe] = useState<Me | null>()
   const [page, setPage] = useState<'chat' | 'profile'>('chat')
   const [problem, setProblem] = useState('')

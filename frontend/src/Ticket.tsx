@@ -23,9 +23,9 @@ export default function Ticket({ cart, onQuantity }: {
       <h3>{cart.restaurant_name}</h3>
       <ul className="lines">
         {cart.items.map((item) => (
-          <li key={item.dish_id}>
+          <li key={`${item.dish_id}-${item.for_person}`}>
             <VegMark type={item.veg_type} />
-            <span className="dish">{item.name}</span>
+            <span className="dish">{item.name}{item.for_person && <small>for {item.for_person}</small>}</span>
             {onQuantity ? (
               <span className="stepper">
                 <button aria-label={`One less ${item.name}`} onClick={() => onQuantity(item.dish_id, item.quantity - 1)}>−</button>

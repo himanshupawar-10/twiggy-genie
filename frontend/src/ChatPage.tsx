@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, sendMessage, type Cart, type Chat, type Entry, type GenieEvent, type Me, type Order, type Preview } from './api'
 import Conversation from './Conversation'
+import type { Group } from './GroupPage'
 import { NEWS } from './orderNews'
 import Ticket from './Ticket'
+import { useVoice, type Language } from './useVoice'
 
 const EMPTY: Cart = { restaurant_name: null, items: [], total: 0, eta_minutes: null, safety_checks: [], warnings: [] }
 
@@ -16,8 +18,19 @@ export default function ChatPage({ me }: { me: Me }) {
   const [draft, setDraft] = useState('')
   const [problem, setProblem] = useState('')
   const [ticketOpen, setTicketOpen] = useState(false)
+  const [invite, setInvite] = useState<Group>()
+  const [language, setLanguage] = useState<Language>('en-IN')
   const nextId = useRef(0)
+  const answer = useRef('')
   const lastStatus = useRef<string>(undefined)
+  const spoken = useRef(false) // the last message was spoken, so read the answer aloud
+  const voice = useVoice((text, final) => {
+    setDraft(text)
+    if (final) {
+      spoken.current = true
+      void say(text)
+    }
+  }, setProblem)
   const localId = () => `local-${nextId.current++}`
 
   const open = useCallback((loaded: Chat) => {
@@ -51,6 +64,11 @@ export default function ChatPage({ me }: { me: Me }) {
   }, [])
 
   function onEvent(event: GenieEvent) {
+    if (event.type === 'text') answer.current += event.text
+    if (event.type === 'text_end') {
+      if (spoken.current) voice.speak(answer.current)
+      answer.current = ''
+    }
     setEntries((all) => {
       switch (event.type) {
         case 'text': {
@@ -97,6 +115,15 @@ export default function ChatPage({ me }: { me: Me }) {
     if (first) setWorking(false)
   }
 
+  async function inviteFriends() {
+    try {
+      const group = await api<Group>('POST', '/group')
+      setInvite({ ...group, link: `${location.origin}/group/${group.code}` })
+    } catch (error) {
+      setProblem((error as Error).message)
+    }
+  }
+
   async function changeQuantity(dishId: string, quantity: number) {
     try {
       setCart(await api<Cart>('PUT', `/cart/items/${dishId}`, { quantity }))
@@ -120,9 +147,21 @@ export default function ChatPage({ me }: { me: Me }) {
           } />
         {chat && !chat.ready && <p className="problem">Genie has no AI model connected yet, so it cannot answer.</p>}
         {problem && <p className="problem" role="alert">{problem}</p>}
-        <form className="composer" onSubmit={(event: FormEvent) => { event.preventDefault(); void say(draft) }}>
+        <form className="composer" onSubmit={(event: FormEvent) => { event.preventDefault(); spoken.current = false; void say(draft) }}>
           <input aria-label="Message Genie" value={draft} maxLength={1000} onChange={(e) => setDraft(e.target.value)}
             placeholder={working ? 'Add something while Genie works' : 'Tell Genie what you want'} />
+          {voice.supported && (
+            <>
+              <button type="button" className="secondary" aria-pressed={voice.listening}
+                onClick={() => (voice.listening ? voice.stop() : voice.listen(language))}>
+                {voice.listening ? 'Listening' : 'Speak'}
+              </button>
+              <select aria-label="Language you will speak" value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
+                <option value="en-IN">English</option>
+                <option value="hi-IN">हिन्दी</option>
+              </select>
+            </>
+          )}
           <button className="primary" disabled={!draft.trim()}>Send</button>
         </form>
       </section>
@@ -133,6 +172,14 @@ export default function ChatPage({ me }: { me: Me }) {
         <div className="cart-body">
           <Ticket cart={cart} onQuantity={changeQuantity} />
           <p className="deliver">Delivering to {me.address.label}: {me.address.line}, {me.address.city}</p>
+          {cart.items.length > 0 && !invite && <button className="link" onClick={inviteFriends}>Order with friends</button>}
+          {invite && cart.items.length > 0 && (
+            <div className="invite">
+              <p>Send this link. Friends add their own dishes to your ticket, and only you can place the order.</p>
+              <code>{invite.link}</code>
+              <button className="secondary" onClick={() => navigator.clipboard.writeText(invite.link)}>Copy link</button>
+            </div>
+          )}
           {entries.length > 0 && !working && (
             <button className="link" onClick={() => api<Chat>('POST', '/genie/chat').then(open)}>Start a new chat</button>
           )}
