@@ -9,7 +9,6 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from zoneinfo import ZoneInfo
 
 import httpx2
 from anyio.to_thread import run_sync
@@ -19,7 +18,7 @@ from mcp.client.streamable_http import streamable_http_client
 from twiggy.commerce import users
 from twiggy.commerce.models import User, now
 from twiggy.db import transaction
-from twiggy.genie import store
+from twiggy.genie import moment, store
 from twiggy.genie.briefs import brief_result, label
 from twiggy.genie.llm import LLM, Call, Step
 from twiggy.genie.prompt import INSTRUCTIONS, SUMMARY_INSTRUCTIONS
@@ -109,9 +108,11 @@ class Turn:
                                   (("get_my_profile", {}), ("view_cart", {}), ("get_order_history", {"limit": 2}))]
         to = profile["deliver_to"]
         waiting = await run_sync(self._awaiting)
+        outside = await moment.weather(to["city"])
         return "\n".join([
             "# Right now (live facts from Twiggy, not from the user)",
-            f"Time: {now().astimezone(ZoneInfo('Asia/Kolkata')):%A %d %B, %I:%M %p} in India",
+            f"Time: {now().astimezone(moment.INDIA):%A %d %B, %I:%M %p} in India, time for {moment.meal(now())}. "
+            f"Weather in {to['city']}: {outside or 'unknown'}.",
             f"User: {profile['name']}. Diet: {profile['diet']}. Allergies: "
             f"{', '.join(profile['allergens'] + profile['unlabelled_allergies']) or 'none'}. "
             f"Usual budget: {'₹%s' % profile['budget'] if profile['budget'] else 'not set'}. "

@@ -4,11 +4,6 @@ import Conversation from './Conversation'
 import { NEWS } from './orderNews'
 import Ticket from './Ticket'
 
-const STARTERS = [
-  'Something spicy, veg, under ₹300, in 30 minutes',
-  'A mild dinner for two',
-  'Order my usual',
-]
 const EMPTY: Cart = { restaurant_name: null, items: [], total: 0, eta_minutes: null, safety_checks: [], warnings: [] }
 
 export default function ChatPage({ me }: { me: Me }) {
@@ -17,6 +12,7 @@ export default function ChatPage({ me }: { me: Me }) {
   const [cart, setCart] = useState<Cart>(EMPTY)
   const [orders, setOrders] = useState<Record<string, Order>>({})
   const [working, setWorking] = useState(false)
+  const [ideas, setIdeas] = useState<string[]>([])
   const [draft, setDraft] = useState('')
   const [problem, setProblem] = useState('')
   const [ticketOpen, setTicketOpen] = useState(false)
@@ -31,6 +27,7 @@ export default function ChatPage({ me }: { me: Me }) {
 
   useEffect(() => {
     api<Chat>('GET', '/genie/chat').then(open, (error: Error) => setProblem(error.message))
+    api<string[]>('GET', '/genie/ideas').then(setIdeas, () => setIdeas([]))
   }, [open])
 
   useEffect(() => {
@@ -117,7 +114,7 @@ export default function ChatPage({ me }: { me: Me }) {
             <div className="start">
               <h1>What are you hungry for, {me.name}?</h1>
               <div className="starters">
-                {STARTERS.map((text) => <button key={text} onClick={() => say(text)}>{text}</button>)}
+                {ideas.map((text) => <button key={text} onClick={() => say(text)}>{text}</button>)}
               </div>
             </div>
           } />

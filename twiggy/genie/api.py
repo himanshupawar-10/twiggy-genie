@@ -3,13 +3,16 @@
 import asyncio
 from collections.abc import AsyncIterator
 
+from anyio.to_thread import run_sync
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from twiggy.commerce import service
 from twiggy.commerce.api import UserId, sse
+from twiggy.commerce.models import now
 from twiggy.db import transaction
-from twiggy.genie import store
+from twiggy.genie import moment, store
 from twiggy.genie.agent import run_turn
 from twiggy.genie.llm import default_llm
 
@@ -30,6 +33,13 @@ def _history(user_id: str, chat: store.Chat, db) -> dict:
 def current_chat(user_id: UserId) -> dict:
     with transaction() as db:
         return _history(user_id, store.latest_chat(db, user_id), db)
+
+
+@router.get("/ideas")
+async def ideas(user_id: UserId) -> list[str]:
+    profile = await run_sync(service.profile, user_id)
+    usual = (await run_sync(service.order_history, user_id)).usual
+    return moment.ideas(now(), await moment.weather(profile.deliver_to.city), usual and usual.name)
 
 
 @router.post("/chat", status_code=201)
