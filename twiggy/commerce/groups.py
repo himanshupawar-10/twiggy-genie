@@ -124,7 +124,9 @@ def _friend_view(db: Session, group: GroupOrder, member: GroupMember) -> FriendV
     rules = carts.rules_for_eater(host, cart, member)
     mine = {i.dish_id: i.quantity for i in cart.items if i.member_id == member.id}
     return FriendView(
-        group=_info(db, group), name=member.name, warnings=safety.warnings(rules),
+        group=_info(db, group), name=member.name,
+        # Only their own: the host's health is not the friend's business.
+        warnings=safety.warnings(safety.Rules(other_allergies=frozenset(member.other_allergies))),
         total=sum(i.dish.price * i.quantity for i in cart.items if i.member_id == member.id),
         dishes=[FriendDish(dish_id=d.id, name=d.name, price=d.price, veg_type=d.veg_type, spice_level=d.spice_level,
                            rating=d.rating, blocked_because=safety.problems(d, rules), quantity=mine.get(d.id, 0))

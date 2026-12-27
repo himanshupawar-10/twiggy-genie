@@ -80,7 +80,7 @@ def test_wrong_link_wrong_key_wrong_restaurant():
 
 
 def test_a_friends_view_does_not_reveal_the_host():
-    me = host()
+    me = host(other_allergies=["sesame"])
     code = groups.start(me, "R001").code
     view = groups.friend_view(code, groups.join(code, name="Ravi", diet="veg", allergens=[])).model_dump_json()
-    assert "address" not in view and "City centre" not in view and "@" not in view and me not in view
+    assert "address" not in view and "City centre" not in view and "@" not in view and me not in view and "sesame" not in view
