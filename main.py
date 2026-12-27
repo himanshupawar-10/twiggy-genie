@@ -2,10 +2,12 @@
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from twiggy.commerce import api as commerce_api
+from twiggy.commerce.errors import CommerceError
 from twiggy.config import ROOT
 from twiggy.mcp_server.server import mcp, mcp_app
 
@@ -20,6 +22,13 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Twiggy", lifespan=lifespan)
+app.include_router(commerce_api.router)
+
+
+@app.exception_handler(CommerceError)
+def rule_said_no(_: Request, error: CommerceError) -> JSONResponse:
+    status = {"TOO_MANY_REQUESTS": 429}.get(error.code, 404 if error.code.endswith("NOT_FOUND") else 422)
+    return JSONResponse({"code": error.code, "detail": error.message}, status)
 
 
 @app.get("/api/health")

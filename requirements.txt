@@ -6,3 +6,4 @@ mcp>=2.4,<3
 openai>=3.76,<4
 argon2-cffi>=25.1
 pydantic-settings>=2.16
+email-validator>=2.2

@@ -63,6 +63,8 @@ class User(Base):
     # Allergies the dataset has no label for (fish, sesame...). We warn about these.
     other_allergies: Mapped[list[str]] = mapped_column(JSON, default=list)
     budget: Mapped[int | None]
+    wrong_passwords: Mapped[int] = mapped_column(default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
