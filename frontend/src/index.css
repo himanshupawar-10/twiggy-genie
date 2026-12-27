@@ -105,7 +105,7 @@ fieldset { display: grid; gap: 0.6rem; }
 .tab[aria-current='true'] { font-weight: 700; box-shadow: inset 0 -3px var(--ink); border-radius: 0; }
 .chat-page { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 23rem; gap: 1.2rem; padding: 0 1.4rem 1.4rem; }
 .chat { min-height: 0; display: flex; flex-direction: column; background: var(--plate); border-radius: 12px; }
-.chat > .problem { padding: 0.4rem 1.4rem; }
+.chat > .problem, .heard { padding: 0.4rem 1.4rem; }
 .conversation { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.7rem; padding: 1.4rem max(1.4rem, calc(50% - 21rem)); }
 .said-by-user { align-self: end; max-width: 80%; padding: 0.55rem 1rem; background: var(--ink); color: #fff; border-radius: 16px 16px 4px 16px; }
 .said-by-genie { max-width: 36rem; display: grid; gap: 0.35rem; }

@@ -69,6 +69,8 @@ export type Entry =
 export interface Chat {
   chat_id: string
   ready: boolean
+  /** The server has a speech model, so recordings go there instead of to the browser's own. */
+  hears: boolean
   entries: Entry[]
 }
 
@@ -89,11 +91,9 @@ export class ApiError extends Error {
 }
 
 async function request(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
-  const response = await fetch(`/api${path}`, {
-    method,
-    headers: body === undefined ? headers : { ...headers, 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
+  const response = await fetch(`/api${path}`, body === undefined || body instanceof Blob
+    ? { method, headers, body }
+    : { method, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (!response.ok) {
     const { detail } = await response.json().catch(() => ({ detail: null }))
     const message = Array.isArray(detail) ? `Check this field: ${detail[0]?.loc?.at(-1)}. ${detail[0]?.msg}.` : detail
@@ -107,9 +107,17 @@ export async function api<T>(method: string, path: string, body?: unknown, heade
   return response.status === 204 ? (undefined as T) : response.json()
 }
 
+export async function hear(chatId: string, recording: Blob): Promise<string> {
+  const response = await request('POST', `/genie/chat/${chatId}/hear`, recording)
+  return (await response.json()).text
+}
+
+/** How a message was spoken: what else the browser may have heard. Left out for typed messages. */
+export interface Spoken { spoken: true; maybe: string[] }
+
 /** Sends a message and reads Genie's answer as it is written. */
-export async function sendMessage(chatId: string, text: string, onEvent: (event: GenieEvent) => void): Promise<void> {
-  const response = await request('POST', `/genie/chat/${chatId}/messages`, { text })
+export async function sendMessage(chatId: string, text: string, how: Spoken | undefined, onEvent: (event: GenieEvent) => void): Promise<void> {
+  const response = await request('POST', `/genie/chat/${chatId}/messages`, { text, ...how })
   if (response.status === 202 || !response.body) return // Genie was already working and will include this message
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let waiting = ''

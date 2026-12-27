@@ -35,7 +35,7 @@ class Entry(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     chat_id: Mapped[str] = mapped_column(ForeignKey("chats.id"), index=True)
-    kind: Mapped[str]  # user, genie, call or result
+    kind: Mapped[str]  # user, genie, call or result; "heard" only counts a recording that was turned into text
     data: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
@@ -67,9 +67,9 @@ def entries(db: Session, chat_id: str, after: int = 0) -> list[Entry]:
     return list(db.scalars(select(Entry).where(Entry.chat_id == chat_id, Entry.id > after).order_by(Entry.id)))
 
 
-def limit_reached(db: Session, user_id: str) -> bool:
+def limit_reached(db: Session, user_id: str, kind: str = "user") -> bool:
     today = select(func.count()).select_from(Entry).join(Chat).where(
-        Entry.kind == "user", Entry.created_at > now() - timedelta(days=1))
+        Entry.kind == kind, Entry.created_at > now() - timedelta(days=1))
     return (db.scalar(today.where(Chat.user_id == user_id)) >= DAILY_MESSAGES
             or db.scalar(today) >= DAILY_MESSAGES_ALL)
 

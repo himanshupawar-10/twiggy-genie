@@ -60,6 +60,7 @@ class Turn:
         self.llm, self.mcp, self.chat_id, self.emit = llm, mcp, chat_id, emit
         self.items: list[dict] = []
         self.last_seen = 0
+        self.spoken: dict | None = None  # the newest user message, if it was spoken
         self.tool_calls, self.cost, self.started = 0, 0.0, time.monotonic()
 
     async def run(self) -> None:
@@ -121,7 +122,16 @@ class Turn:
             self._waiting_for(waiting),
             f"Recent orders:\n{brief_result('get_order_history', history)}",
             f"Write your reply in: {language.to_answer_in([i['content'] for i in self.items if i.get('role') == 'user'])}.",
-        ])
+        ] + ([self._misheard(self.spoken)] if self.spoken else []))
+
+    @staticmethod
+    def _misheard(said: dict) -> str:
+        others = "; ".join(repr(m) for m in said["maybe"])
+        return ("The newest message was spoken, and software turned it into text, so some words may be wrong. If a word "
+                "makes no sense, think of what sounds alike and fits this chat or the menu ('order dishna' is probably "
+                "'order status'). If one meaning is clearly likely, act on it and say in a few words what you understood. "
+                "Otherwise say what you heard and ask. Only a clear yes may place an order."
+                + (f" The software also considered: {others}." if others else ""))
 
     @staticmethod
     def _waiting_for(waiting: dict | None) -> str:
@@ -203,6 +213,8 @@ class Turn:
             answered = {e.data["id"] for e in rows if e.kind == "result"}
             for e in rows:
                 self.last_seen = e.id
+                if e.kind == "user":
+                    self.spoken = e.data if e.data.get("spoken") else None
                 if e.kind in ("user", "genie"):
                     items.append({"role": "user" if e.kind == "user" else "assistant", "content": e.data["text"]})
                 elif e.kind == "call" and e.data["id"] in answered:  # a call without a result means a crash
@@ -218,6 +230,7 @@ class Turn:
             for e in store.entries(db, self.chat_id, self.last_seen):
                 self.last_seen = e.id
                 if e.kind == "user":
+                    self.spoken = e.data if e.data.get("spoken") else None
                     self.items.append({"role": "user", "content": e.data["text"]})
 
     def _save(self, kind: str, data: dict) -> int:
@@ -238,7 +251,7 @@ class Turn:
                 if len(asked) <= SUMMARISE_ABOVE:
                     return None
                 upto = asked[-KEEP_RECENT] - 1
-                lines = [f"{e.kind}: {e.data['text'][:600]}" for e in rows if e.id <= upto and e.kind != "call"]
+                lines = [f"{e.kind}: {e.data['text'][:600]}" for e in rows if e.id <= upto and e.kind not in ("call", "heard")]
                 return upto, "\n".join([f"Summary so far: {chat.summary}", *lines])
 
         def save(upto: int, summary: str) -> None:

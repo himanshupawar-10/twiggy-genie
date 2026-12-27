@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, sendMessage, type Cart, type Chat, type Entry, type GenieEvent, type Me, type Order, type Preview } from './api'
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react'
+import { api, sendMessage, type Cart, type Chat, type Entry, type GenieEvent, type Me, type Order, type Preview, type Spoken } from './api'
 import Conversation from './Conversation'
 import type { Group } from './GroupPage'
 import { NEWS } from './orderNews'
 import Ticket from './Ticket'
 import { useVoice, type Language } from './useVoice'
 
+const TIME_TO_FIX = 2_500 // after speaking, before the words are sent
+
 const EMPTY: Cart = { restaurant_name: null, items: [], total: 0, eta_minutes: null, safety_checks: [], warnings: [] }
 
-export default function ChatPage({ me }: { me: Me }) {
+/** `opening` is a message to send as soon as the chat is ready, when another page led here. */
+export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: string; onOpened: () => void }) {
   const [chat, setChat] = useState<Chat>()
   const [entries, setEntries] = useState<Entry[]>([])
   const [cart, setCart] = useState<Cart>(EMPTY)
@@ -24,13 +27,22 @@ export default function ChatPage({ me }: { me: Me }) {
   const answer = useRef('')
   const lastStatus = useRef<string>(undefined)
   const spoken = useRef(false) // the last message was spoken, so read the answer aloud
-  const voice = useVoice((text, final) => {
-    setDraft(text)
-    if (final) {
-      spoken.current = true
-      void say(text)
-    }
-  }, setProblem)
+  const [heard, setHeard] = useState<{ text: string; how: Spoken }>() // about to be sent, unless the user steps in
+  const voice = useVoice({
+    chatId: chat?.hears ? chat.chat_id : undefined,
+    onPartial: setDraft,
+    onHeard: (text, maybe) => {
+      setDraft(text)
+      setHeard({ text, how: { spoken: true, maybe } })
+    },
+    onProblem: setProblem,
+  })
+  const sayHeard = useEffectEvent(() => heard && void say(heard.text, heard.how))
+  useEffect(() => {
+    if (!heard) return
+    const timer = setTimeout(sayHeard, TIME_TO_FIX)
+    return () => clearTimeout(timer)
+  }, [heard])
   const localId = () => `local-${nextId.current++}`
 
   const open = useCallback((loaded: Chat) => {
@@ -100,15 +112,26 @@ export default function ChatPage({ me }: { me: Me }) {
     setOrders((all) => ({ ...all, [order.order_id]: order }))
   }
 
-  async function say(text: string) {
+  const sayOpening = useEffectEvent(() => {
+    if (!opening) return
+    onOpened()
+    void say(opening)
+  })
+  useEffect(() => {
+    if (chat) sayOpening()
+  }, [chat])
+
+  async function say(text: string, how?: Spoken) {
     if (!chat || !text.trim()) return
+    spoken.current = !!how
+    setHeard(undefined)
     setDraft('')
     setProblem('')
     setEntries((all) => [...all, { id: localId(), kind: 'user', text: text.trim() }])
     const first = !working
     if (first) setWorking(true)
     try {
-      await sendMessage(chat.chat_id, text.trim(), onEvent)
+      await sendMessage(chat.chat_id, text.trim(), how, onEvent)
     } catch (error) {
       setProblem((error as Error).message)
     }
@@ -156,19 +179,27 @@ export default function ChatPage({ me }: { me: Me }) {
           } />
         {chat && !chat.ready && <p className="problem">Genie has no AI model connected yet, so it cannot answer.</p>}
         {problem && <p className="problem" role="alert">{problem}</p>}
-        <form className="composer" onSubmit={(event: FormEvent) => { event.preventDefault(); spoken.current = false; void say(draft) }}>
-          <input aria-label="Message Genie" value={draft} maxLength={1000} onChange={(e) => setDraft(e.target.value)}
+        {heard && <p className="hint heard" role="status">Sending this in a moment. Tap the words to fix them first.</p>}
+        <form className="composer" onSubmit={(event: FormEvent) => { event.preventDefault(); void say(draft, heard?.how) }}>
+          <input aria-label="Message Genie" value={draft} maxLength={1000} onFocus={() => setHeard(undefined)}
+            onChange={(e) => { setHeard(undefined); setDraft(e.target.value) }}
             placeholder={working ? 'Add something while Genie works' : 'Tell Genie what you want'} />
           {voice.supported && (
             <>
-              <button type="button" className="secondary" aria-pressed={voice.listening}
-                onClick={() => (voice.listening ? voice.stop() : voice.listen(language))}>
-                {voice.listening ? 'Listening' : 'Speak'}
+              <button type="button" className="secondary" aria-pressed={voice.state === 'listening'} disabled={voice.state === 'reading'}
+                onClick={() => {
+                  setHeard(undefined)
+                  if (voice.state === 'listening') voice.stop()
+                  else voice.listen(language)
+                }}>
+                {{ idle: 'Speak', listening: 'Listening', reading: 'One moment' }[voice.state]}
               </button>
-              <select aria-label="Language you will speak" value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
-                <option value="en-IN">English</option>
-                <option value="hi-IN">हिन्दी</option>
-              </select>
+              {voice.asksLanguage && (
+                <select aria-label="Language you will speak" value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
+                  <option value="en-IN">English</option>
+                  <option value="hi-IN">हिन्दी</option>
+                </select>
+              )}
             </>
           )}
           <button className="primary" disabled={!draft.trim()}>Send</button>

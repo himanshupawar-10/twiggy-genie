@@ -2,6 +2,9 @@ import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import type { Cart, Entry, Order, Preview } from './api'
 import OrderCard from './OrderCard'
 
+/** Sent after an old order was put back on the ticket. Genie then shows the preview, and the user still has to say yes. */
+export const ORDER_AGAIN = 'I put an earlier order back on my ticket. Show me the preview.'
+
 type Call = Extract<Entry, { kind: 'call' }>
 type Result = Extract<Entry, { kind: 'result' }>
 
@@ -68,7 +71,8 @@ export default function Conversation({ entries, orders, cart, working, onSay, on
           case 'result': {
             if (!entry.card || !('status' in entry.card) || shownOrders.has(entry.card.order_id)) return null
             shownOrders.add(entry.card.order_id)
-            return <OrderCard key={key} order={orders[entry.card.order_id] ?? entry.card} onChange={onOrderChange} />
+            return <OrderCard key={key} order={orders[entry.card.order_id] ?? entry.card} onChange={onOrderChange}
+              onAgain={() => onSay(ORDER_AGAIN)} />
           }
         }
       })}

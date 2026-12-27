@@ -216,6 +216,11 @@ def cancel_order(order_id: str, user_id: UserId) -> service.OrderView:
     return service.cancel_order(user_id, order_id)
 
 
+@router.post("/orders/{order_id}/again")
+def order_again(order_id: str, user_id: UserId) -> service.CartView:
+    return service.order_again(user_id, order_id)
+
+
 # ---------- group orders ----------
 
 class FriendIn(BaseModel):

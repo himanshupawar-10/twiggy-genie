@@ -1,7 +1,9 @@
 """Genie's web API. Answers are streamed as server-sent events."""
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
+from typing import Annotated
 
 from anyio.to_thread import run_sync
 from fastapi import APIRouter, HTTPException, Request
@@ -12,21 +14,25 @@ from twiggy.commerce import service
 from twiggy.commerce.api import UserId, sse
 from twiggy.commerce.models import now
 from twiggy.db import transaction
-from twiggy.genie import moment, store
+from twiggy.genie import hearing, moment, store
 from twiggy.genie.agent import run_turn
 from twiggy.genie.llm import default_llm
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/genie")
 _running: set[asyncio.Task] = set()  # keeps background tasks from being garbage collected
 
 
 class MessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
+    spoken: bool = False
+    # What else the browser thought it might have heard.
+    maybe: list[Annotated[str, Field(max_length=300)]] = Field(default=[], max_length=4)
 
 
 def _history(user_id: str, chat: store.Chat, db) -> dict:
-    return {"chat_id": chat.id, "ready": default_llm() is not None,
-            "entries": [{"id": e.id, "kind": e.kind, **e.data} for e in store.entries(db, chat.id)]}
+    return {"chat_id": chat.id, "ready": default_llm() is not None, "hears": hearing.available(),
+            "entries": [{"id": e.id, "kind": e.kind, **e.data} for e in store.entries(db, chat.id) if e.kind != "heard"]}
 
 
 @router.get("/chat")
@@ -48,6 +54,36 @@ def new_chat(user_id: UserId) -> dict:
         return _history(user_id, store.new_chat(db, user_id), db)
 
 
+@router.post("/chat/{chat_id}/hear")
+async def hear(chat_id: str, user_id: UserId, request: Request) -> dict[str, str]:
+    """Turn a short recording into text. Nothing is sent to Genie yet: the user sees the words first."""
+    kind = request.headers.get("content-type", "").split(";")[0].strip()
+    if not hearing.available():
+        raise HTTPException(503, "No speech model is connected.")
+    if kind not in hearing.ENDINGS:
+        raise HTTPException(415, "This recording format is not supported.")
+    audio = b""
+    async for piece in request.stream():
+        audio += piece
+        if len(audio) > hearing.MAX_BYTES:
+            raise HTTPException(413, "That recording is too long. Try a shorter one.")
+
+    def allowed() -> None:
+        with transaction() as db:
+            if not store.own_chat(db, user_id, chat_id):
+                raise HTTPException(404, "No such chat.")
+            if store.limit_reached(db, user_id, "heard"):
+                raise HTTPException(429, "Voice has reached today's limit. You can still type.")
+            store.add_entry(db, chat_id, "heard", {})
+
+    await run_sync(allowed)
+    try:
+        return {"text": await hearing.transcribe(audio, kind)}
+    except Exception as error:
+        log.exception("Could not transcribe a recording")
+        raise HTTPException(502, "Voice did not work this time. You can type instead.") from error
+
+
 @router.post("/chat/{chat_id}/messages")
 def send_message(chat_id: str, body: MessageIn, user_id: UserId, request: Request):
     """Send a message. If Genie is already working, the message joins that work instead of starting new work."""
@@ -60,7 +96,8 @@ def send_message(chat_id: str, body: MessageIn, user_id: UserId, request: Reques
             raise HTTPException(404, "No such chat.")
         if store.limit_reached(db, user_id):
             raise HTTPException(429, "Genie has reached today's message limit. Please come back tomorrow.")
-        store.add_entry(db, chat_id, "user", {"text": body.text.strip()})
+        said = {"text": body.text.strip()} | ({"spoken": True, "maybe": body.maybe} if body.spoken else {})
+        store.add_entry(db, chat_id, "user", said)
         started = store.start_work(chat)
     if not started:
         return JSONResponse({"joined": True}, 202)

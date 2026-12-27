@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type Me } from './api'
 import ChatPage from './ChatPage'
+import { ORDER_AGAIN } from './Conversation'
 import GroupPage from './GroupPage'
+import OrdersPage from './OrdersPage'
 import ProfilePage from './ProfilePage'
 import Welcome from './Welcome'
 
@@ -12,7 +14,8 @@ export default function App() {
 
 function Signed() {
   const [me, setMe] = useState<Me | null>()
-  const [page, setPage] = useState<'chat' | 'profile'>('chat')
+  const [page, setPage] = useState<'chat' | 'orders' | 'profile'>('chat')
+  const [opening, setOpening] = useState<string>()
   const [problem, setProblem] = useState('')
 
   const loadMe = useCallback(async () => {
@@ -41,12 +44,15 @@ function Signed() {
       <header className="bar">
         <strong className="wordmark">Twiggy Genie</strong>
         <nav>
-          <button className="tab" aria-current={page === 'chat'} onClick={() => setPage('chat')}>Order</button>
+          <button className="tab" aria-current={page === 'chat'} onClick={() => setPage('chat')}>Genie</button>
+          <button className="tab" aria-current={page === 'orders'} onClick={() => setPage('orders')}>Orders</button>
           <button className="tab" aria-current={page === 'profile'} onClick={() => setPage('profile')}>Profile</button>
           <button className="tab" onClick={logOut}>Log out</button>
         </nav>
       </header>
-      {page === 'chat' ? <ChatPage me={me} /> : <ProfilePage me={me} onSaved={loadMe} />}
+      {page === 'chat' && <ChatPage me={me} opening={opening} onOpened={() => setOpening(undefined)} />}
+      {page === 'orders' && <OrdersPage onAgain={() => { setOpening(ORDER_AGAIN); setPage('chat') }} />}
+      {page === 'profile' && <ProfilePage me={me} onSaved={loadMe} />}
     </div>
   )
 }

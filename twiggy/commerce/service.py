@@ -317,6 +317,25 @@ def clear_cart(user_id: str) -> CartView:
         return _cart(db, user, cart)
 
 
+def order_again(user_id: str, order_id: str) -> CartView:
+    """Put an earlier order back in the cart, at today's prices. All of it, or an error saying which dish cannot come.
+
+    Nothing is ordered: it needs a new preview and a new yes, like any cart. Friends' dishes are left out.
+    """
+    with transaction() as db:
+        user = _user(db, user_id)
+        cart = carts.get_cart(db, user, lock=True)
+        mine = [i for i in orders.get_order(db, user, order_id).items if not i.get("for_person")]
+        if not mine:
+            raise CommerceError("NOTHING_TO_REPEAT", "Every dish in that order was chosen by a friend.")
+        cart.items.clear()
+        cart.max_total = None  # a price limit was for the old cart; allergies and diets stay
+        db.flush()
+        for item in mine:
+            carts.add(db, user, item["dish_id"], item["quantity"])
+        return _cart(db, user, cart)
+
+
 def preview_order(user_id: str, *, max_total: int | None = None) -> PreviewResult:
     with transaction() as db:
         user = _user(db, user_id)

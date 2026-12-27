@@ -9,7 +9,11 @@ const STAGES: [Status, string][] = [
   ['DELIVERED', 'Delivered'],
 ]
 
-export default function OrderCard({ order, onChange }: { order: Order; onChange: (order: Order) => void }) {
+export default function OrderCard({ order, onChange, onAgain }: {
+  order: Order
+  onChange: (order: Order) => void
+  onAgain: () => void
+}) {
   const [left, setLeft] = useState(order.cancel_seconds_left)
   const [problem, setProblem] = useState('')
 
@@ -24,6 +28,15 @@ export default function OrderCard({ order, onChange }: { order: Order; onChange:
   async function cancel() {
     try {
       onChange(await api<Order>('POST', `/orders/${order.order_id}/cancel`))
+    } catch (error) {
+      setProblem((error as Error).message)
+    }
+  }
+
+  async function again() {
+    try {
+      await api('POST', `/orders/${order.order_id}/again`)
+      onAgain()
     } catch (error) {
       setProblem((error as Error).message)
     }
@@ -47,6 +60,9 @@ export default function OrderCard({ order, onChange }: { order: Order; onChange:
         <span>{order.order_id}</span>
         {left > 0 && order.status !== 'CANCELLED' && (
           <button className="undo" onClick={cancel}>Cancel order ({left}s left)</button>
+        )}
+        {(order.status === 'DELIVERED' || order.status === 'CANCELLED') && (
+          <button className="secondary" onClick={again}>Order again</button>
         )}
       </div>
       {problem && <p className="problem" role="alert">{problem}</p>}

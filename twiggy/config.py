@@ -20,6 +20,14 @@ class Settings(BaseSettings):
     azure_openai_api_key: str = ""
     azure_deployment_mini: str = ""
     azure_deployment_sol: str = ""
+    # Optional, for better voice: the full address of a gpt-transcribe deployment, and its own key.
+    azure_transcribe_url: str = ""
+    azure_transcribe_key: str = ""
+
+    @field_validator("public_url")
+    @classmethod
+    def no_slash_at_the_end(cls, url: str) -> str:
+        return url.rstrip("/")
 
     @field_validator("azure_openai_base_url")
     @classmethod
