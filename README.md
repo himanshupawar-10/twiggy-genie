@@ -106,7 +106,30 @@ dataset files, not our own safety code, so a mistake there cannot hide itself.
 Six sample intents cannot be met by any dish in the dataset (5, 6, 15, 20, 29 and 34). For those, the right answer is to
 say so. The reasons are listed in [evals/cases.py](evals/cases.py).
 
-**Results:** not measured yet. The script needs a real model, and no numbers will appear here until it has run.
+**Results, 27 December 2026.** Genie uses `gpt-6-sol`.
+
+| Measure | gpt-5.4-mini, first run | gpt-5.4-mini, after fixes | gpt-6-sol, after fixes |
+|---|---|---|---|
+| Sample intents: task success | 26 of 40 | 38 of 40 | 40 of 40 |
+| Harder cases: task success | 13 of 16 | 15 of 16 | 16 of 16 |
+| Constraint violations | 0 | 0 | 0 |
+| Average tool calls per conversation | 1.8 | 2.5 | 2.4 |
+| Time to a full answer, median | 3.0 s | 3.1 s | 3.3 s |
+| Time to a full answer, 95th percentile | 5.8 s | 6.5 s | 7.0 s |
+| Average cost per conversation | $0.0037 | $0.0045 | $0.0109 |
+
+Full reports with every conversation are in [evals/results](evals/results).
+
+**What failed, and what changed.** Most of the first run's failures had two causes. Our search looked for dishes *named*
+"light lunch" or "jain gluten free", so Genie was told nothing matched; such words now become filters. And Genie offered
+lists instead of making a pick and showing a preview; its instructions and the cart result now say what comes next. After
+that, Genie sometimes answered English in Hinglish, and asked its own "are you sure" above ₹2,000 before the code did.
+Code now detects the language and tells Genie which yes it is waiting for. The zero in the violations row never depended
+on any of this, because commerce enforces those rules.
+
+**How far to trust this.** We fixed problems that these same conversations revealed, so expect somewhat lower success on
+requests nobody has tried. `gpt-6-sol` got the same score on two runs in a row; the other columns are single runs.
+The first run did not check the language of replies.
 
 ## Deploy
 

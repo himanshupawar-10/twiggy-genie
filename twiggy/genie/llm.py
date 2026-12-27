@@ -72,8 +72,11 @@ class OpenAILLM:
 
 @lru_cache
 def default_llm() -> LLM | None:
-    """The model the website uses, or None if no key is set."""
+    """The model the website uses, or None if no key is set. The larger one won our evals (see README)."""
     s = settings()
-    if not (s.azure_openai_api_key and s.azure_openai_base_url and s.azure_deployment_mini):
-        return None
-    return OpenAILLM(s.azure_deployment_mini, price_as="gpt-5.4-mini")
+    if s.azure_openai_api_key and s.azure_openai_base_url:
+        if s.azure_deployment_sol:
+            return OpenAILLM(s.azure_deployment_sol, price_as="gpt-6-sol")
+        if s.azure_deployment_mini:
+            return OpenAILLM(s.azure_deployment_mini, price_as="gpt-5.4-mini")
+    return None
