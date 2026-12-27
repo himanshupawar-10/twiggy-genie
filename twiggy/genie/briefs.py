@@ -63,12 +63,15 @@ def label(tool: str, a: dict) -> str:
     """What the user sees while a tool runs."""
     match tool:
         case "search_restaurants":
-            parts = [a.get("query") or a.get("cuisine") or "dishes"]
-            parts += ["veg"] * bool(a.get("veg_only")) + [a["diet"]] * bool(a.get("diet"))
-            parts += [f"spice {a['min_spice']}+"] * bool(a.get("min_spice"))
-            parts += [f"spice up to {a['max_spice']}"] * (a.get("max_spice") is not None)
-            parts += [f"up to ₹{a['max_price']}"] * bool(a.get("max_price"))
-            parts += [f"within {a['max_eta_minutes']} min"] * bool(a.get("max_eta_minutes"))
+            details = [
+                (a.get("veg_only"), "veg"),
+                (a.get("diet"), a.get("diet")),
+                (a.get("min_spice"), f"spice {a.get('min_spice')}+"),
+                (a.get("max_spice") is not None, f"spice up to {a.get('max_spice')}"),
+                (a.get("max_price"), f"up to ₹{a.get('max_price')}"),
+                (a.get("max_eta_minutes"), f"within {a.get('max_eta_minutes')} min"),
+            ]
+            parts = [a.get("query") or a.get("cuisine") or "dishes", *(text for given, text in details if given)]
             parts += [f"no {x}" for x in a.get("avoid_allergens") or []]
             return "Searching: " + ", ".join(parts)
         case "update_cart_item":

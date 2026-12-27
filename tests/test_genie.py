@@ -70,6 +70,14 @@ async def test_preview_then_yes_places_the_order():
         assert ends(second)[0]["card"]["status"] == "PLACED"
 
 
+async def test_search_is_shown_in_plain_words():
+    async with genie(("search_restaurants", {"query": "paneer", "veg_only": True, "min_spice": 3, "max_price": 300}),
+                     "Found some.", email="g0@example.com") as say:
+        start, end = [e for e in await say("spicy paneer under 300") if e["type"].startswith("tool")]
+        assert start["label"] == "Searching: paneer, veg, spice 3+, up to ₹300"
+        assert end["ok"] and "Kadai Paneer" in end["text"]
+
+
 async def test_a_hasty_model_cannot_order_without_the_user():
     async with genie(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {}), confirm, "Shall I?",
                      email="g2@example.com") as say:
