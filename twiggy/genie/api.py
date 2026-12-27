@@ -1,14 +1,13 @@
 """Genie's web API. Answers are streamed as server-sent events."""
 
 import asyncio
-import json
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from twiggy.commerce.api import UserId
+from twiggy.commerce.api import UserId, sse
 from twiggy.db import transaction
 from twiggy.genie import store
 from twiggy.genie.agent import run_turn
@@ -37,10 +36,6 @@ def current_chat(user_id: UserId) -> dict:
 def new_chat(user_id: UserId) -> dict:
     with transaction() as db:
         return _history(user_id, store.new_chat(db, user_id), db)
-
-
-def sse(event: dict) -> str:
-    return f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
 
 
 @router.post("/chat/{chat_id}/messages")

@@ -71,6 +71,7 @@ class MenuResult(BaseModel):
 class CartLine(BaseModel):
     dish_id: str
     name: str
+    veg_type: VegType | None = None
     quantity: int
     price: int
     line_total: int
@@ -85,6 +86,7 @@ class CartView(BaseModel):
     diets_applied: list[str]
     allergens_avoided: list[str]
     price_limit: int | None
+    safety_checks: list[str] = Field(description="Checks done in code on this exact cart, all passed")
     warnings: list[str]
 
 
@@ -156,17 +158,30 @@ def _restaurant(r: Restaurant, km: float) -> dict:
             "rating": r.rating, "distance_km": km, "open_hours": r.open_hours, "is_open": r.is_open}
 
 
+def _safety_checks(cart: Cart, rules: safety.Rules) -> list[str]:
+    """The safety receipt. Each line is a check that ran on these dishes, worded no stronger than the data allows."""
+    if not cart.items or any(safety.problems(i.dish, rules) for i in cart.items):
+        return []
+    diets = {"veg": "vegetarian", "jain": "Jain friendly", "eggetarian": "vegetarian or egg"}
+    checks = [f"Every dish is marked {diets[d]}" for d in sorted(rules.diets) if d in diets]
+    checks += [f"No {a.replace('_', ' ')} listed in any dish" for a in sorted(rules.allergens)]
+    total = carts.cart_total(cart)
+    if cart.max_total and total <= cart.max_total:
+        checks.append(f"₹{total} is within your ₹{cart.max_total} limit")
+    return checks
+
+
 def _cart(db: Session, user: User, cart: Cart) -> CartView:
     rules = carts.rules_for(user, cart)
     r = cart.items[0].dish.restaurant if cart.items else None
     budget = orders.budget_warning(user, cart)
     return CartView(
         restaurant_id=r and r.id, restaurant_name=r and r.name,
-        items=[CartLine(dish_id=i.dish_id, name=i.dish.name, quantity=i.quantity, price=i.dish.price,
+        items=[CartLine(dish_id=i.dish_id, name=i.dish.name, veg_type=i.dish.veg_type, quantity=i.quantity, price=i.dish.price,
                         line_total=i.dish.price * i.quantity) for i in cart.items],
         total=carts.cart_total(cart), eta_minutes=carts.cart_eta(cart, carts.default_address(db, user)),
         diets_applied=sorted(rules.diets), allergens_avoided=sorted(rules.allergens | rules.other_allergies),
-        price_limit=cart.max_total, warnings=([budget] if budget else []) + safety.warnings(rules))
+        price_limit=cart.max_total, safety_checks=_safety_checks(cart, rules), warnings=([budget] if budget else []) + safety.warnings(rules))
 
 
 def _order(order: Order) -> OrderView:

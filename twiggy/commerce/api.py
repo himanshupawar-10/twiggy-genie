@@ -1,12 +1,17 @@
 """The Twiggy Commerce API used by the website, plus the test-token endpoint."""
 
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from typing import Annotated
 
+from anyio.to_thread import run_sync
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 
 from twiggy.commerce import cart as carts
-from twiggy.commerce import safety, users
+from twiggy.commerce import safety, service, users
 from twiggy.commerce.geo import AREAS
 from twiggy.commerce.models import User
 from twiggy.config import settings
@@ -14,6 +19,8 @@ from twiggy.db import transaction
 
 router = APIRouter(prefix="/api")
 COOKIE = "twiggy_session"
+CHECK_EVERY = 1.5  # seconds between looks at the database for a live page
+STREAM_SECONDS = 240  # hosts cut long requests, so we end first and the browser reconnects by itself
 
 
 def signed_in(twiggy_session: Annotated[str | None, Cookie()] = None) -> str:
@@ -152,3 +159,52 @@ def create_token(body: TokenIn, user_id: UserId) -> dict[str, str]:
 def revoke_token(token_id: str, user_id: UserId) -> None:
     with transaction() as db:
         users.revoke_token(db, db.get(User, user_id), token_id)
+
+
+# ---------- the live page ----------
+
+def sse(event: dict) -> str:
+    return f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
+
+
+@router.get("/events")
+def live_updates(user_id: UserId) -> StreamingResponse:
+    """Pushes the cart and the latest order whenever they change, whoever changed them: this page or an AI app."""
+
+    async def stream() -> AsyncIterator[str]:
+        last_cart = last_order = None
+        for _ in range(int(STREAM_SECONDS / CHECK_EVERY)):
+            cart = (await run_sync(service.view_cart, user_id)).model_dump(mode="json")
+            if cart != last_cart:
+                last_cart = cart
+                yield sse({"type": "cart", "cart": cart})
+            history = await run_sync(service.order_history, user_id, 1)
+            if history.orders:
+                order = history.orders[0].model_dump(mode="json")
+                if (order["order_id"], order["status"]) != last_order:
+                    last_order = (order["order_id"], order["status"])
+                    yield sse({"type": "order", "order": order})
+            yield ": still here\n\n"
+            await asyncio.sleep(CHECK_EVERY)
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+class QuantityIn(BaseModel):
+    quantity: int = Field(ge=0, le=carts.MAX_QUANTITY)
+
+
+@router.put("/cart/items/{dish_id}")
+def set_quantity(dish_id: str, body: QuantityIn, user_id: UserId) -> service.CartView:
+    return service.update_cart_item(user_id, dish_id, quantity=body.quantity)
+
+
+@router.get("/orders")
+def order_history(user_id: UserId) -> service.HistoryResult:
+    return service.order_history(user_id, 20)
+
+
+@router.post("/orders/{order_id}/cancel")
+def cancel_order(order_id: str, user_id: UserId) -> service.OrderView:
+    return service.cancel_order(user_id, order_id)
