@@ -21,7 +21,7 @@ AT_ONCE = 6
 async def run_case(app, llm, case) -> dict:
     from anyio.to_thread import run_sync
 
-    from evals.cases import DISHES, Moment, violations
+    from evals.cases import DISHES, Moment, violations, wrong_language
     from twiggy.commerce import cart, orders, service, users
     from twiggy.commerce.models import User
     from twiggy.db import transaction
@@ -76,7 +76,7 @@ async def run_case(app, llm, case) -> dict:
                                if e["type"] == "tool_start"],
                      "cart": {DISHES[d]["name"]: q for d, q in moments[-1].items.items()}})
     broken = violations(case, moments)
-    return {"case": case.name, "wrong": errors or case.check(moments) + broken, "violations": broken,
+    return {"case": case.name, "wrong": errors or case.check(moments) + wrong_language(case, moments) + broken, "violations": broken,
             "tool_calls": tool_calls, "turns": len(waits), "seconds": waits, "cost": cost, "talk": talk}
 
 

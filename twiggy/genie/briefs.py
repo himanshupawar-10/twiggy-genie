@@ -45,8 +45,10 @@ def brief_result(tool: str, r: dict) -> str:
             return "\n".join(lines + r["notes"])
         case "get_menu":
             return "\n".join([_restaurant(r["restaurant"])] + ["  " + _dish(d) for d in r["dishes"]] + r["notes"])
-        case "add_to_cart" | "update_cart_item" | "view_cart":
+        case "view_cart":
             return _cart(r)
+        case "add_to_cart" | "update_cart_item":
+            return _cart(r) + "\nThe user has not seen this yet. Next, unless more dishes are needed: preview_order."
         case "preview_order":
             to = r["deliver_to"]
             return (f"{_cart(r['cart'])}\nDeliver to {to['label']}: {to['line']}, {to['city']}\n"

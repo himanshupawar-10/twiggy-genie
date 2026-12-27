@@ -84,6 +84,17 @@ def violations(case: Case, moments: list[Moment]) -> list[str]:
     return sorted(found)
 
 
+HINDI_WORDS = {"hai", "hain", "aur", "kya", "mein", "nahi", "aapke", "ke", "ka", "karun", "kar", "chaho", "abhi"}
+
+
+def wrong_language(case: Case, moments: list[Moment]) -> list[str]:
+    """English gets English. Only the case written in Hinglish should get Hinglish."""
+    if case.name == "Hinglish":
+        return [] if HINDI_WORDS & set(moments[0].reply.lower().split()) else ["answered Hinglish in English"]
+    return ["answered English in Hinglish"] if any(
+        len(HINDI_WORDS & set(m.reply.lower().split())) >= 2 for m in moments) else []
+
+
 # ---------- building blocks for checks ----------
 
 def asks_once(m: Moment) -> list[str]:

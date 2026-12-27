@@ -18,7 +18,7 @@ from mcp.client.streamable_http import streamable_http_client
 from twiggy.commerce import users
 from twiggy.commerce.models import User, now
 from twiggy.db import transaction
-from twiggy.genie import moment, store
+from twiggy.genie import language, moment, store
 from twiggy.genie.briefs import brief_result, label
 from twiggy.genie.llm import LLM, Call, Step
 from twiggy.genie.prompt import INSTRUCTIONS, SUMMARY_INSTRUCTIONS
@@ -118,9 +118,19 @@ class Turn:
             f"Usual budget: {'₹%s' % profile['budget'] if profile['budget'] else 'not set'}. "
             f"Address: {to['label']}, {to['line']}, {to['city']}.",
             brief_result("view_cart", cart),
-            f"Waiting for the user's yes: {'confirmation_id ' + waiting['confirmation_id'] if waiting else 'nothing'}.",
+            self._waiting_for(waiting),
             f"Recent orders:\n{brief_result('get_order_history', history)}",
+            f"Write your reply in: {language.to_answer_in([i['content'] for i in self.items if i.get('role') == 'user'])}.",
         ])
+
+    @staticmethod
+    def _waiting_for(waiting: dict | None) -> str:
+        if not waiting:
+            return "Waiting for the user's yes: no preview is waiting."
+        second = waiting.get("second_yes", False)
+        return (f"Waiting for the user's {'second' if second else 'first'} yes to confirmation_id "
+                f"{waiting['confirmation_id']}. If the newest message is a clear yes, call place_order now with "
+                f"second_confirmation={'true' if second else 'false'}.")
 
     async def _use_tool(self, call: Call) -> None:
         try:
@@ -175,7 +185,8 @@ class Turn:
             elif tool == "place_order" and view:
                 chat.awaiting = None
             elif tool == "place_order" and text.startswith("SECOND_CONFIRMATION_REQUIRED"):
-                chat.awaiting = {"confirmation_id": arguments["confirmation_id"], "shown_at_entry": entry}
+                chat.awaiting = {"confirmation_id": arguments["confirmation_id"], "shown_at_entry": entry,
+                                 "second_yes": True}
             chat.working_until = now() + store.LEASE
 
     def _awaiting(self) -> dict | None:

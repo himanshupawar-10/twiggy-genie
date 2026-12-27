@@ -1,5 +1,6 @@
 """One deployable app: the API, the MCP server at /mcp, and the built website."""
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -14,6 +15,8 @@ from twiggy.commerce.errors import CommerceError
 from twiggy.config import ROOT
 from twiggy.genie import api as genie_api
 from twiggy.mcp_server.server import build_mcp_app
+
+logging.getLogger("httpx2").setLevel(logging.WARNING)  # one line per request would drown real problems
 
 DIST = ROOT / "frontend" / "dist"
 
