@@ -7,6 +7,34 @@ allergies, shows you a preview, and waits for your yes.
 
 **Live site:** https://twiggy-genie-zeta-ruddy.vercel.app
 
+![Genie turns one sentence into a checked cart and waits for a yes](screenshots/chat.png)
+
+## What makes it different
+
+- **The AI chooses, code decides.** Diet, allergies, price limits and the confirmation id are checked by the backend, so a
+  confused or tricked AI still cannot order a dish that breaks them, or order without a preview.
+- **Genie has no private way in.** It uses the same MCP tools, with the same limits, as Claude or any other AI app.
+- **A yes is for one exact cart.** If anything changes after the preview, that yes no longer works. Above ₹2,000 it takes
+  two, and an automatic retry never counts as the second.
+- **Group orders check each dish for the person eating it.** Friends need no account, and everyone's food also avoids the
+  host's allergies, because food gets shared.
+- **It shows its work.** Every tool call is visible in the chat, and the ticket lists which safety checks passed.
+- **It says no honestly.** When nothing fits, it says so and offers the closest dish, without ever bending an allergy or diet.
+
+| A friend's page: unsafe dishes are left out, with the reason | A friend changed the order after the preview, so the old yes did not count |
+|---|---|
+| <img src="screenshots/friend.png" width="260" alt="Menu for a friend in a group order, with three peanut dishes left out"> | <img src="screenshots/group-order.png" width="620" alt="Genie refuses to use an old yes and shows the updated group order"> |
+
+## Try it yourself
+
+1. Open the [live site](https://twiggy-genie-zeta-ruddy.vercel.app) and create an account: vegetarian, allergic to peanut,
+   in Bengaluru.
+2. Say "something spicy under ₹300, in 30 minutes". Open a step in the chat to see what Genie looked up.
+3. Say yes, and watch the order move. It takes four minutes, and can be cancelled in the first one.
+4. Choose **New chat** and say "order a masala dosa for me, friends will add their own food". Open the link in a private
+   window and join as someone who eats Jain food. Their dishes appear on your ticket.
+5. Say "everyone is done". Before you say yes, change something on the friend's page, and see what your yes does.
+
 ## What is inside
 
 | Part | Folder | What it does |
