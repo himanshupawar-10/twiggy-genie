@@ -24,6 +24,8 @@ export function useVoice(onHeard: (text: string, final: boolean) => void, onProb
   function listen(language: Language) {
     if (!Recognizer) return
     speechSynthesis.cancel()
+    // iPhones only allow a page to talk after it first did so during a tap, and the answer arrives much later.
+    speechSynthesis.speak(new SpeechSynthesisUtterance(''))
     const recognition = new Recognizer()
     recognition.lang = language
     recognition.interimResults = true
