@@ -16,7 +16,7 @@ from twiggy.commerce.models import now
 from twiggy.db import transaction
 from twiggy.genie import hearing, moment, store
 from twiggy.genie.agent import run_turn
-from twiggy.genie.llm import default_llm
+from twiggy.genie import llm as models
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/genie")
@@ -38,7 +38,7 @@ def _history(user_id: str, chat: store.Chat, db) -> dict:
     for entry in cards:
         if order := current.get(entry["card"]["order_id"]):
             entry["card"] = order.model_dump(mode="json")
-    return {"chat_id": chat.id, "ready": default_llm() is not None, "hears": hearing.available(),
+    return {"chat_id": chat.id, "ready": models.available(), "hears": hearing.available(),
             "working": store.is_working(chat), "entries": entries}
 
 
@@ -94,7 +94,7 @@ async def hear(chat_id: str, user_id: UserId, request: Request) -> dict[str, str
 @router.post("/chat/{chat_id}/messages")
 def send_message(chat_id: str, body: MessageIn, user_id: UserId, request: Request):
     """Send a message. If Genie is already working, the message joins that work instead of starting new work."""
-    llm = getattr(request.app.state, "llm", None) or default_llm()
+    llm = getattr(request.app.state, "llm", None) or models.default_llm()
     if not llm:
         raise HTTPException(503, "Genie is not connected to an AI model yet.")
     with transaction() as db:

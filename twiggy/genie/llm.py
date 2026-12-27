@@ -5,8 +5,6 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Protocol
 
-from openai import AsyncOpenAI
-
 from twiggy.config import settings
 
 # Dollars per million tokens: input, cached input, output. OpenAI list prices, December 2026.
@@ -41,6 +39,8 @@ class OpenAILLM:
     def __init__(self, model: str, price_as: str | None = None, effort: str = "low"):
         self.model, self.effort = model, effort
         self.price = PRICES.get(price_as or model)
+        from openai import AsyncOpenAI  # a second to load, so only when Genie is used and not each time the server wakes
+
         self.client = AsyncOpenAI(base_url=settings().azure_openai_base_url, api_key=settings().azure_openai_api_key,
                                   timeout=45, max_retries=2)
 
@@ -70,13 +70,17 @@ class OpenAILLM:
         yield step
 
 
+def available() -> bool:
+    s = settings()
+    return bool(s.azure_openai_api_key and s.azure_openai_base_url and (s.azure_deployment_sol or s.azure_deployment_mini))
+
+
 @lru_cache
 def default_llm() -> LLM | None:
     """The model the website uses, or None if no key is set. The larger one won our evals (see README)."""
+    if not available():
+        return None
     s = settings()
-    if s.azure_openai_api_key and s.azure_openai_base_url:
-        if s.azure_deployment_sol:
-            return OpenAILLM(s.azure_deployment_sol, price_as="gpt-6-sol")
-        if s.azure_deployment_mini:
-            return OpenAILLM(s.azure_deployment_mini, price_as="gpt-5.4-mini")
-    return None
+    if s.azure_deployment_sol:
+        return OpenAILLM(s.azure_deployment_sol, price_as="gpt-6-sol")
+    return OpenAILLM(s.azure_deployment_mini, price_as="gpt-5.4-mini")
