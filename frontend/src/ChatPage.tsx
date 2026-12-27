@@ -124,6 +124,15 @@ export default function ChatPage({ me }: { me: Me }) {
     }
   }
 
+  async function clearTicket() {
+    try {
+      setCart(await api<Cart>('DELETE', '/cart'))
+      setInvite(undefined)
+    } catch (error) {
+      setProblem((error as Error).message)
+    }
+  }
+
   async function changeQuantity(dishId: string, quantity: number) {
     try {
       setCart(await api<Cart>('PUT', `/cart/items/${dishId}`, { quantity }))
@@ -171,6 +180,7 @@ export default function ChatPage({ me }: { me: Me }) {
         </button>
         <div className="cart-body">
           <Ticket cart={cart} onQuantity={changeQuantity} />
+          {cart.items.length > 0 && <button className="link" onClick={clearTicket}>Clear the ticket</button>}
           <p className="deliver">Delivering to {me.address.label}: {me.address.line}, {me.address.city}</p>
           {cart.items.length > 0 && !invite && <button className="link" onClick={inviteFriends}>Order with friends</button>}
           {invite && cart.items.length > 0 && (

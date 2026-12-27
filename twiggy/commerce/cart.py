@@ -2,16 +2,20 @@
 
 from collections.abc import Iterable
 
+from datetime import timedelta
+
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from twiggy.commerce import safety
 from twiggy.commerce.catalog import get_dish
 from twiggy.commerce.errors import CommerceError
 from twiggy.commerce.geo import distance_km, travel_minutes
-from twiggy.commerce.models import Address, Cart, CartItem, Dish, GroupMember, User
+from twiggy.commerce.models import Address, Cart, CartItem, Dish, GroupMember, User, now
 
 MAX_QUANTITY = 50
+ORDER_RULES_LAST = timedelta(hours=6)  # rules said for one order, if that order is never placed
 
 
 def profile_rules(user: User) -> safety.Rules:
@@ -48,6 +52,8 @@ def add_rules(db: Session, user: User, cart: Cart, *, avoid: Iterable[str] = (),
         if max_total < 1:
             raise CommerceError("BAD_LIMIT", "The price limit must be at least ₹1.")
         cart.max_total = max_total
+    if avoid or diet or max_total is not None:
+        cart.rules_at = now()
     db.flush()
 
 
@@ -55,10 +61,17 @@ def get_cart(db: Session, user: User, *, lock: bool = False) -> Cart:
     query = select(Cart).where(Cart.user_id == user.id)
     cart = db.scalar(query.with_for_update() if lock else query)
     if not cart:
-        cart = Cart(user_id=user.id, extra_allergens=[], extra_other_allergies=[], extra_diets=[])
-        db.add(cart)
-        db.flush()
+        # Several first calls can arrive together, so let the database settle who creates it.
+        db.execute(insert(Cart).values(user_id=user.id).on_conflict_do_nothing(index_elements=["user_id"]))
+        cart = db.scalar(query.with_for_update() if lock else query)
+    if cart.rules_at and cart.rules_at < now() - ORDER_RULES_LAST:
+        forget_order_rules(cart)
     return cart
+
+
+def forget_order_rules(cart: Cart) -> None:
+    cart.extra_allergens, cart.extra_other_allergies, cart.extra_diets = [], [], []
+    cart.max_total = cart.rules_at = None
 
 
 def default_address(db: Session, user: User) -> Address:
@@ -163,5 +176,5 @@ def update_item(db: Session, user: User, dish_id: str, *, quantity: int | None =
 
 def clear(db: Session, cart: Cart) -> None:
     cart.items.clear()
-    cart.extra_allergens, cart.extra_other_allergies, cart.extra_diets, cart.max_total = [], [], [], None
+    forget_order_rules(cart)
     db.flush()

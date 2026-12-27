@@ -269,6 +269,8 @@ def add_to_cart(user_id: str, dish_id: str, quantity: int = 1, *, start_new_cart
     with transaction() as db:
         user = _user(db, user_id)
         cart = carts.get_cart(db, user, lock=True)
+        if start_new_cart:
+            cart.max_total = None  # a price limit was for the old cart; allergies and diets stay
         carts.add_rules(db, user, cart, avoid=avoid, diet=diet, max_total=max_total)
         return _cart(db, user, carts.add(db, user, dish_id, quantity, start_new_cart=start_new_cart))
 
@@ -284,6 +286,15 @@ def view_cart(user_id: str) -> CartView:
     with transaction() as db:
         user = _user(db, user_id)
         return _cart(db, user, carts.get_cart(db, user))
+
+
+def clear_cart(user_id: str) -> CartView:
+    """Empties the cart and forgets rules said for that order. Only the website offers this, never an AI."""
+    with transaction() as db:
+        user = _user(db, user_id)
+        cart = carts.get_cart(db, user, lock=True)
+        carts.clear(db, cart)
+        return _cart(db, user, cart)
 
 
 def preview_order(user_id: str, *, max_total: int | None = None) -> PreviewResult:

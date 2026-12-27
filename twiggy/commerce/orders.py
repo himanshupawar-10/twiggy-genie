@@ -92,7 +92,9 @@ def place(db: Session, user: User, confirmation_id: str, second_confirmation: bo
     Above ₹2,000 the first call orders nothing: it records the first yes and returns None. Only a later call
     with second_confirmation=True orders. A plain retry of the first call never counts as the second yes.
     """
-    # Locking the row means two requests with the same id are handled one after the other.
+    # The cart is always locked first, here and in preview, so the two can never wait for each other.
+    # The lock also means two requests with the same id are handled one after the other.
+    cart = carts.get_cart(db, user, lock=True)
     confirmation = db.scalar(select(Confirmation).where(
         Confirmation.id == confirmation_id.strip(), Confirmation.user_id == user.id).with_for_update())
     again = "Call preview_order, show the user the new preview, and wait for their yes."
@@ -106,7 +108,6 @@ def place(db: Session, user: User, confirmation_id: str, second_confirmation: bo
     if confirmation.expires_at <= now():
         raise CommerceError("CONFIRMATION_EXPIRED", f"Nothing was ordered: this confirmation has expired. {again}")
 
-    cart = carts.get_cart(db, user, lock=True)
     address = carts.default_address(db, user)
     if fingerprint(cart, address) != confirmation.fingerprint:
         raise CommerceError("CART_CHANGED", f"Nothing was ordered: the cart or address changed after the preview. {again}")

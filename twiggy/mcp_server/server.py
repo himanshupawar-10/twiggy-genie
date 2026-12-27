@@ -4,6 +4,7 @@ This layer only checks who is calling, describes the tools, and passes requests 
 Every rule lives in twiggy.commerce, so no wording here can weaken one.
 """
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, TypeVar
@@ -60,6 +61,7 @@ mcp = MCPServer(
     auth=AuthSettings(issuer_url=settings().public_url, resource_server_url=None),
 )
 
+log = logging.getLogger(__name__)
 T = TypeVar("T")
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
@@ -75,6 +77,9 @@ def _call(action: Callable[..., T], *args, **kwargs) -> T:
         return action(token.subject, *args, **kwargs)
     except CommerceError as error:
         raise ToolError(f"{error.code}: {error.message}") from error
+    except Exception as error:
+        log.exception("Tool failed")
+        raise ToolError("INTERNAL_ERROR: Something went wrong and nothing was changed. Try once more.") from error
 
 
 DishId = Annotated[str, Field(description="Dish id such as D0001", max_length=20)]

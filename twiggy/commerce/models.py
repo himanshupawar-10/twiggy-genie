@@ -108,6 +108,7 @@ class Cart(Base):
     extra_other_allergies: Mapped[list[str]] = mapped_column(JSON, default=list)
     extra_diets: Mapped[list[str]] = mapped_column(JSON, default=list)
     max_total: Mapped[int | None]
+    rules_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     items: Mapped[list["CartItem"]] = relationship(
         back_populates="cart", cascade="all, delete-orphan", order_by="CartItem.created_at")
 

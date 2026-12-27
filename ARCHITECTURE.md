@@ -99,7 +99,7 @@ seconds. For thousands of open pages, Postgres `LISTEN/NOTIFY` or a message queu
 - Every tool has a typed input and a typed output, generated from the code.
 - The server keeps no session, so any instance can answer any request. It works with clients of the July 2026 protocol and
   older ones. Both are tested.
-- An error starts with a code and says what to do next: "Blocked: Rava Upma contains tree nut. Offer the user a different
+- An error carries a code and says what to do next: "Blocked: Rava Upma contains tree nut. Offer the user a different
   dish". A good error helps an AI recover without guessing.
 - Apps that support MCP Apps show the cart as a card. It only displays; the yes must come from the person.
 

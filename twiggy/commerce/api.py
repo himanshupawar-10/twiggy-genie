@@ -200,6 +200,11 @@ def set_quantity(dish_id: str, body: QuantityIn, user_id: UserId) -> service.Car
     return service.update_cart_item(user_id, dish_id, quantity=body.quantity)
 
 
+@router.delete("/cart")
+def clear_cart(user_id: UserId) -> service.CartView:
+    return service.clear_cart(user_id)
+
+
 @router.get("/orders")
 def order_history(user_id: UserId) -> service.HistoryResult:
     return service.order_history(user_id, 20)
