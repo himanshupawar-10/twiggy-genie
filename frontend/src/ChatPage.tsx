@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react'
-import { api, sendMessage, type Cart, type Chat, type Entry, type GenieEvent, type Me, type Order, type Preview, type Spoken } from './api'
+import { api, sendMessage, type Cart, type Chat, type Entry, type GenieEvent, type Me, type Order, type Preview, type Spoken, type Status } from './api'
 import Conversation from './Conversation'
 import type { Group } from './GroupPage'
 import { NEWS } from './orderNews'
@@ -7,6 +7,8 @@ import Ticket from './Ticket'
 import { useVoice, type Language } from './useVoice'
 
 const TIME_TO_FIX = 2_500 // after speaking, before the words are sent
+
+const LOOK_AGAIN = 2_000 // while Genie is answering somewhere this page cannot hear it
 
 const EMPTY: Cart = { restaurant_name: null, items: [], total: 0, eta_minutes: null, safety_checks: [], warnings: [] }
 
@@ -25,7 +27,11 @@ export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: 
   const [language, setLanguage] = useState<Language>('en-IN')
   const nextId = useRef(0)
   const answer = useRef('')
-  const lastStatus = useRef<string>(undefined)
+  const known = useRef<Record<string, Status>>({}) // the last status this page saw of each order
+  const sent = useRef(0) // messages sent from this page
+  const saving = useRef(0) // of those, the ones the server may not have yet
+  const streaming = useRef(0) // of those, the ones whose answer is still coming in
+  const reading = useRef(new AbortController()) // the answers being streamed to this page
   const spoken = useRef(false) // the last message was spoken, so read the answer aloud
   const [heard, setHeard] = useState<{ text: string; how: Spoken }>() // about to be sent, unless the user steps in
   const voice = useVoice({
@@ -45,34 +51,87 @@ export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: 
   }, [heard])
   const localId = () => `local-${nextId.current++}`
 
+  /** Show the chat as the server has it. Answers still being streamed here are already part of it. */
   const open = useCallback((loaded: Chat) => {
+    reading.current.abort()
+    reading.current = new AbortController()
+    answer.current = ''
     setChat(loaded)
     setEntries(loaded.entries)
+    setWorking(loaded.working)
+    setProblem('')
   }, [])
 
-  useEffect(() => {
-    api<Chat>('GET', '/genie/chat').then(open, (error: Error) => setProblem(error.message))
-    api<string[]>('GET', '/genie/ideas').then(setIdeas, () => setIdeas([]))
-  }, [open])
+  const showLatest = useEffectEvent((loaded: Chat) => {
+    const here = entries.filter((e) => e.kind !== 'notice')
+    const same = loaded.chat_id === chat?.chat_id && loaded.entries.length === here.length
+      && !working && !loaded.working && !here.some((e) => e.kind === 'genie' && e.streaming)
+    if (!same) open(loaded)
+  })
 
   useEffect(() => {
-    const live = new EventSource('/api/events')
-    live.onmessage = ({ data }) => {
-      const event = JSON.parse(data)
-      if (event.type === 'cart') setCart(event.cart)
-      if (event.type === 'order') {
-        const order: Order = event.order
-        setOrders((all) => ({ ...all, [order.order_id]: order }))
-        const news = NEWS[order.status]
-        const status = `${order.order_id} ${order.status}`
-        // The first update after opening the page is where things stand, not news.
-        if (news && lastStatus.current && lastStatus.current !== status) {
-          setEntries((all) => [...all, { id: localId(), kind: 'notice', text: `${order.restaurant_name} ${news}` }])
-        }
-        lastStatus.current = status
+    api<string[]>('GET', '/genie/ideas').then(setIdeas, () => setIdeas([]))
+  }, [])
+
+  const onLive = useEffectEvent(({ data }: MessageEvent<string>) => {
+    const event = JSON.parse(data)
+    if (event.type === 'cart') setCart(event.cart)
+    if (event.type === 'order') {
+      const order: Order = event.order
+      const before = known.current[order.order_id]
+      known.current[order.order_id] = order.status
+      setOrders((all) => ({ ...all, [order.order_id]: order }))
+      const news = NEWS[order.status]
+      // The first update of an order after opening the page is where it stands, not news.
+      if (news && before && before !== order.status) {
+        setEntries((all) => [...all, { id: localId(), kind: 'notice', text: `${order.restaurant_name} ${news}` }])
       }
     }
-    return () => live.close()
+  })
+
+  // A phone cuts a page off while it is in the background, often without telling it. So each time the page comes back,
+  // connect again and ask the server for the chat, which may also have moved on from another device.
+  useEffect(() => {
+    let live: EventSource | undefined
+    let again: ReturnType<typeof setTimeout>
+    let round = 0
+
+    async function catchUp(first = false) {
+      clearTimeout(again)
+      const mine = ++round
+      const before = sent.current
+      try {
+        const loaded = await api<Chat>('GET', '/genie/chat')
+        if (mine !== round) return
+        // What was loaded may miss a message sent in the meantime, so it must not replace what is on the page.
+        const outdated = before !== sent.current || saving.current > 0
+        // While an answer is streaming in here, the page is ahead of the server's copy.
+        if (!outdated && !(loaded.working && streaming.current)) showLatest(loaded)
+        if (outdated || loaded.working) again = setTimeout(catchUp, LOOK_AGAIN)
+      } catch (error) {
+        if (first && mine === round) setProblem((error as Error).message)
+      }
+    }
+    function connect() {
+      live?.close()
+      live = new EventSource('/api/events')
+      live.onmessage = onLive
+    }
+    function onReturn() {
+      if (document.visibilityState !== 'visible') return
+      connect()
+      void catchUp()
+    }
+
+    connect()
+    void catchUp(true)
+    document.addEventListener('visibilitychange', onReturn)
+    return () => {
+      round = -1
+      clearTimeout(again)
+      live?.close()
+      document.removeEventListener('visibilitychange', onReturn)
+    }
   }, [])
 
   function onEvent(event: GenieEvent) {
@@ -108,7 +167,7 @@ export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: 
   }
 
   function changeOrder(order: Order) {
-    lastStatus.current ??= `${order.order_id} ${order.status}`
+    known.current[order.order_id] = order.status
     setOrders((all) => ({ ...all, [order.order_id]: order }))
   }
 
@@ -130,12 +189,31 @@ export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: 
     setEntries((all) => [...all, { id: localId(), kind: 'user', text: text.trim() }])
     const first = !working
     if (first) setWorking(true)
+    const stop = reading.current.signal
+    let saved = false
+    const onSaved = () => {
+      if (!saved) saving.current--
+      saved = true
+    }
+    sent.current++
+    saving.current++
+    streaming.current++
     try {
-      await sendMessage(chat.chat_id, text.trim(), how, onEvent)
+      await sendMessage(chat.chat_id, text.trim(), how, onSaved, onEvent, stop)
+    } catch (error) {
+      if (!stop.aborted) setProblem((error as Error).message)
+    }
+    onSaved()
+    streaming.current--
+    if (first && !stop.aborted) setWorking(false)
+  }
+
+  async function startNew() {
+    try {
+      open(await api<Chat>('POST', '/genie/chat'))
     } catch (error) {
       setProblem((error as Error).message)
     }
-    if (first) setWorking(false)
   }
 
   async function inviteFriends() {
@@ -168,6 +246,9 @@ export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: 
   return (
     <main className="chat-page">
       <section className="chat" aria-label="Chat with Genie">
+        {entries.length > 0 && !working && (
+          <div className="chat-top"><button className="link" onClick={startNew}>New chat</button></div>
+        )}
         <Conversation entries={entries} orders={orders} cart={cart} working={working} onSay={say} onOrderChange={changeOrder}
           empty={
             <div className="start">
@@ -220,9 +301,6 @@ export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: 
               <code>{invite.link}</code>
               <button className="secondary" onClick={() => navigator.clipboard.writeText(invite.link)}>Copy link</button>
             </div>
-          )}
-          {entries.length > 0 && !working && (
-            <button className="link" onClick={() => api<Chat>('POST', '/genie/chat').then(open)}>Start a new chat</button>
           )}
         </div>
       </aside>

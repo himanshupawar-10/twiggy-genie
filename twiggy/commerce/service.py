@@ -374,6 +374,13 @@ def track_order(user_id: str, order_id: str | None = None) -> OrderView:
         return _order(orders.get_order(db, _user(db, user_id), order_id))
 
 
+def orders_now(user_id: str, order_ids: set[str]) -> dict[str, OrderView]:
+    """These orders as they stand now, for a page that saved how they looked earlier."""
+    with transaction() as db:
+        found = db.scalars(select(Order).where(Order.user_id == user_id, Order.id.in_(order_ids)))
+        return {order.id: _order(order) for order in found}
+
+
 def cancel_order(user_id: str, order_id: str) -> OrderView:
     with transaction() as db:
         return _order(orders.cancel(db, _user(db, user_id), order_id))

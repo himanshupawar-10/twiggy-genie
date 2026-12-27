@@ -3,10 +3,13 @@
 import json
 import re
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 import httpx2
 
 from main import app, lifespan
+from twiggy.commerce.models import Order
+from twiggy.db import transaction
 from twiggy.genie import store
 from twiggy.genie.llm import Call, Step
 
@@ -69,6 +72,19 @@ async def test_preview_then_yes_places_the_order():
         assert first[-1]["type"] == "done" and first[-1]["tool_calls"] == 2
         second = await say("yes")
         assert ends(second)[0]["card"]["status"] == "PLACED"
+
+
+async def test_a_chat_opened_later_shows_the_order_as_it_is_now():
+    async with genie(("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {}), "Shall I place it?",
+                     confirm, "Done!", email="g9@example.com") as say:
+        await say("a dosa please")
+        order_id = ends(await say("yes"))[0]["card"]["order_id"]
+        with transaction() as db:
+            db.get(Order, order_id).placed_at -= timedelta(minutes=10)
+        chat = (await say.web.get("/api/genie/chat")).json()
+        [card] = [e["card"] for e in chat["entries"] if "order_id" in (e.get("card") or {})]
+        assert (card["order_id"], card["status"], card["cancel_seconds_left"]) == (order_id, "DELIVERED", 0)
+        assert chat["working"] is False
 
 
 async def test_search_is_shown_in_plain_words():

@@ -6,9 +6,23 @@ export default function OrdersPage({ onAgain }: { onAgain: () => void }) {
   const [orders, setOrders] = useState<Order[]>()
   const [problem, setProblem] = useState('')
 
+  const moving = !orders || orders.some((o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED')
   useEffect(() => {
-    api<{ orders: Order[] }>('GET', '/orders').then((found) => setOrders(found.orders), (error: Error) => setProblem(error.message))
-  }, [])
+    const load = () => {
+      if (document.visibilityState !== 'visible') return
+      api<{ orders: Order[] }>('GET', '/orders').then((found) => {
+        setOrders(found.orders)
+        setProblem('')
+      }, (error: Error) => setProblem(error.message))
+    }
+    load()
+    const timer = moving ? setInterval(load, 5_000) : undefined
+    document.addEventListener('visibilitychange', load)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', load)
+    }
+  }, [moving])
 
   if (!orders) return <p className="alone">{problem || 'Opening your orders'}</p>
   return (

@@ -178,21 +178,20 @@ def sse(event: dict) -> str:
 
 @router.get("/events")
 def live_updates(user_id: UserId) -> StreamingResponse:
-    """Pushes the cart and the latest order whenever they change, whoever changed them: this page or an AI app."""
+    """Pushes the cart and recent orders whenever they change, whoever changed them: this page or an AI app."""
 
     async def stream() -> AsyncIterator[str]:
-        last_cart = last_order = None
+        last_cart, last_status = None, {}
         for _ in range(int(STREAM_SECONDS / CHECK_EVERY)):
             cart = (await run_sync(service.view_cart, user_id)).model_dump(mode="json")
             if cart != last_cart:
                 last_cart = cart
                 yield sse({"type": "cart", "cart": cart})
-            history = await run_sync(service.order_history, user_id, 1)
-            if history.orders:
-                order = history.orders[0].model_dump(mode="json")
-                if (order["order_id"], order["status"]) != last_order:
-                    last_order = (order["order_id"], order["status"])
-                    yield sse({"type": "order", "order": order})
+            # Not only the newest: an earlier order can still be on its way when another one is placed.
+            for order in reversed((await run_sync(service.order_history, user_id, 5)).orders):
+                if last_status.get(order.order_id) != order.status:
+                    last_status[order.order_id] = order.status
+                    yield sse({"type": "order", "order": order.model_dump(mode="json")})
             yield ": still here\n\n"
             await asyncio.sleep(CHECK_EVERY)
 

@@ -50,12 +50,11 @@ function Signed({ connect }: { connect?: string }) {
           <button className="tab" aria-current={page === 'chat'} onClick={() => setPage('chat')}>Genie</button>
           <button className="tab" aria-current={page === 'orders'} onClick={() => setPage('orders')}>Orders</button>
           <button className="tab" aria-current={page === 'profile'} onClick={() => setPage('profile')}>Profile</button>
-          <button className="tab" onClick={logOut}>Log out</button>
         </nav>
       </header>
       {page === 'chat' && <ChatPage me={me} opening={opening} onOpened={() => setOpening(undefined)} />}
       {page === 'orders' && <OrdersPage onAgain={() => { setOpening(ORDER_AGAIN); setPage('chat') }} />}
-      {page === 'profile' && <ProfilePage me={me} onSaved={loadMe} />}
+      {page === 'profile' && <ProfilePage me={me} onSaved={loadMe} onLogOut={logOut} />}
     </div>
   )
 }

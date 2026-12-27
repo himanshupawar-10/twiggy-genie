@@ -71,6 +71,8 @@ export interface Chat {
   ready: boolean
   /** The server has a speech model, so recordings go there instead of to the browser's own. */
   hears: boolean
+  /** Genie is still answering, perhaps to a message sent from another device. */
+  working: boolean
   entries: Entry[]
 }
 
@@ -115,15 +117,18 @@ export async function hear(chatId: string, recording: Blob): Promise<string> {
 /** How a message was spoken: what else the browser may have heard. Left out for typed messages. */
 export interface Spoken { spoken: true; maybe: string[] }
 
-/** Sends a message and reads Genie's answer as it is written. */
-export async function sendMessage(chatId: string, text: string, how: Spoken | undefined, onEvent: (event: GenieEvent) => void): Promise<void> {
+/** Sends a message and reads Genie's answer as it is written. `onSaved` runs once the server has the message. */
+export async function sendMessage(chatId: string, text: string, how: Spoken | undefined, onSaved: () => void,
+  onEvent: (event: GenieEvent) => void, stop: AbortSignal): Promise<void> {
   const response = await request('POST', `/genie/chat/${chatId}/messages`, { text, ...how })
+  onSaved()
   if (response.status === 202 || !response.body) return // Genie was already working and will include this message
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  stop.addEventListener('abort', () => void reader.cancel().catch(() => {}))
   let waiting = ''
   for (;;) {
     const { done, value } = await reader.read()
-    if (done) return
+    if (done || stop.aborted) return
     waiting += value
     const events = waiting.split('\n\n')
     waiting = events.pop()!

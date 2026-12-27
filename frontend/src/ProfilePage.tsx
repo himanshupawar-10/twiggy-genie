@@ -10,7 +10,7 @@ interface AppToken {
   expires_at: string
 }
 
-export default function ProfilePage({ me, onSaved }: { me: Me; onSaved: () => Promise<void> }) {
+export default function ProfilePage({ me, onSaved, onLogOut }: { me: Me; onSaved: () => Promise<void>; onLogOut: () => void }) {
   const [options, setOptions] = useState<Options>()
   const [food, setFood] = useState<Food>({ diet: me.diet, allergens: me.allergens, budget: me.budget })
   const [address, setAddress] = useState<AddressInput>(me.address)
@@ -34,7 +34,10 @@ export default function ProfilePage({ me, onSaved }: { me: Me; onSaved: () => Pr
   if (!options) return <p className="alone">{note || 'Opening your profile'}</p>
   return (
     <main className="profile">
-      <h1>{me.name}’s profile</h1>
+      <div className="profile-top">
+        <h1>{me.name}’s profile</h1>
+        <button className="secondary" onClick={onLogOut}>Log out</button>
+      </div>
       {note && <p className="note" role="status">{note}</p>}
       <form className="card" onSubmit={(e) => save(e, '/me/profile', food, 'Food rules saved.')}>
         <h2>Food rules</h2>

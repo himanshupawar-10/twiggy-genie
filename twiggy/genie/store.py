@@ -74,9 +74,13 @@ def limit_reached(db: Session, user_id: str, kind: str = "user") -> bool:
             or db.scalar(today) >= DAILY_MESSAGES_ALL)
 
 
+def is_working(chat: Chat) -> bool:
+    return bool(chat.working_until and chat.working_until > now())
+
+
 def start_work(chat: Chat) -> bool:
     """Claim the chat. False means Genie is already working on it and will pick up the new message itself."""
-    if chat.working_until and chat.working_until > now():
+    if is_working(chat):
         return False
     chat.working_until = now() + LEASE
     return True

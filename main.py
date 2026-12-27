@@ -1,5 +1,6 @@
 """One deployable app: the API, the MCP server at /mcp, and the built website."""
 
+import hashlib
 import logging
 from contextlib import asynccontextmanager
 
@@ -70,7 +71,11 @@ if DIST.exists():
     @app.get("/{path:path}", include_in_schema=False)
     def website(path: str) -> FileResponse:
         file = (DIST / path).resolve()
-        if path and file.is_file() and file.is_relative_to(DIST.resolve()):
-            return FileResponse(file)
-        # No other site may show ours in a frame, where it could trick someone into pressing Allow.
-        return FileResponse(DIST / "index.html", headers={"Content-Security-Policy": "frame-ancestors 'none'"})
+        if not (path and file.is_file() and file.is_relative_to(DIST.resolve())):
+            file = DIST / "index.html"
+        return FileResponse(file, headers={
+            # The usual tag comes from the file's size and date. Our host gives every file the same date, and the page is
+            # the same size after most updates, so browsers would keep an old page that points to scripts that are gone.
+            "ETag": f'"{hashlib.sha256(file.read_bytes()).hexdigest()[:32]}"',
+            # No other site may show ours in a frame, where it could trick someone into pressing Allow.
+            "Content-Security-Policy": "frame-ancestors 'none'"})

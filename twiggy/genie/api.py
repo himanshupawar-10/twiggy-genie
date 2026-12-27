@@ -31,8 +31,15 @@ class MessageIn(BaseModel):
 
 
 def _history(user_id: str, chat: store.Chat, db) -> dict:
+    entries = [{"id": e.id, "kind": e.kind, **e.data} for e in store.entries(db, chat.id) if e.kind != "heard"]
+    # A saved card shows the order as it was in that moment. Whoever opens the chat later needs to see it as it is now.
+    cards = [e for e in entries if "order_id" in (e.get("card") or {})]
+    current = service.orders_now(user_id, {e["card"]["order_id"] for e in cards}) if cards else {}
+    for entry in cards:
+        if order := current.get(entry["card"]["order_id"]):
+            entry["card"] = order.model_dump(mode="json")
     return {"chat_id": chat.id, "ready": default_llm() is not None, "hears": hearing.available(),
-            "entries": [{"id": e.id, "kind": e.kind, **e.data} for e in store.entries(db, chat.id) if e.kind != "heard"]}
+            "working": store.is_working(chat), "entries": entries}
 
 
 @router.get("/chat")
