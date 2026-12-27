@@ -1,5 +1,8 @@
 import asyncio
 
+import httpx2
+import pytest
+
 from tests.test_genie import genie
 from twiggy.genie import hearing, store
 
@@ -53,3 +56,28 @@ def test_without_a_speech_model_the_browser_is_used():
 
 def test_the_speech_model_knows_the_menu():
     assert {"Mysore Masala Dosa", "Pani Puri"} <= set(hearing.dish_names())
+
+
+@pytest.mark.parametrize("answer", [httpx2.Response(401, text="bad key at secret.example"), httpx2.ConnectError("secret.example")])
+def test_the_speech_models_address_never_leaks(monkeypatch, caplog, answer):
+    async def post(self, url, **kwargs):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(hearing, "available", lambda: True)
+    monkeypatch.setattr(hearing.settings(), "azure_transcribe_url", "https://secret.example/speech")
+
+    async def go():
+        async with genie(email=f"voice{type(answer).__name__}@example.com") as say:
+            chat = (await say.web.get("/api/genie/chat")).json()["chat_id"]
+            reply = await say.web.post(f"/api/genie/chat/{chat}/hear", content=b"x", headers={"Content-Type": "audio/webm"})
+            assert reply.status_code == 502 and "secret.example" not in reply.text
+    real = httpx2.AsyncClient.post
+
+    async def choose(self, url, **kwargs):
+        return await (post if "secret.example" in str(url) else real)(self, url, **kwargs)
+
+    monkeypatch.setattr(httpx2.AsyncClient, "post", choose)
+    asyncio.run(go())
+    assert "speech model" in caplog.text and "secret.example" not in caplog.text
