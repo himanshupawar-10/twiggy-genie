@@ -12,6 +12,7 @@ from starlette.types import Receive, Scope, Send
 from twiggy.commerce import api as commerce_api
 from twiggy.commerce.errors import CommerceError
 from twiggy.config import ROOT
+from twiggy.genie import api as genie_api
 from twiggy.mcp_server.server import build_mcp_app
 
 DIST = ROOT / "frontend" / "dist"
@@ -41,6 +42,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Twiggy", lifespan=lifespan)
 app.include_router(commerce_api.router)
+app.include_router(genie_api.router)
 
 
 @app.exception_handler(CommerceError)
