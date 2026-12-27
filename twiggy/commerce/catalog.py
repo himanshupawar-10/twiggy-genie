@@ -18,7 +18,9 @@ SPICY = 3  # "spicy" means level 3 or more out of 5
 # Words people use for a cuisine in the dataset.
 CUISINE_WORDS = {"dessert": "Desserts", "sweet": "Desserts", "mithai": "Desserts", "snack": "Street Food",
                  "chaat": "Street Food", "chinese": "Chinese", "salad": "Healthy", "light": "Healthy"}
-FILLER = {"a", "an", "the", "some", "food", "dish", "dishes", "meal", "for", "me", "with", "and", "of", "please"}
+FILLER = {"a", "an", "the", "some", "food", "dish", "dishes", "meal", "for", "me", "with", "and", "of", "please", "something",
+          "anything", "breakfast", "lunch", "dinner", "supper", "brunch", "option", "options", "best", "good", "nice", "tasty",
+          "quick", "fast", "cheap", "safe", "friendly", "only", "in", "to", "or", "eat"}
 
 
 @dataclass
@@ -31,6 +33,8 @@ class Filters:
     max_eta_minutes: int | None = None
     min_spice: int | None = None
     max_spice: int | None = None
+    diet: str | None = None
+    avoid: tuple[str, ...] = ()
 
 
 @dataclass
@@ -89,18 +93,37 @@ def rank(found: list[Match], f: Filters) -> list[Match]:
                                         -m.dish.rating, m.eta_minutes, m.dish.price, m.dish.id))
 
 
+# Words that describe a dish rather than name it. An AI often puts these in the query as well as in the filters,
+# and no dish is called "Light Jain Gluten Free Lunch".
+_DESCRIBES: list[tuple[str, Callable[[re.Match], dict]]] = [
+    (r"\b(?:not|non|less|kam)[ -](?:spicy|teekha)\b|\bmild\b", lambda m: {"max_spice": 1}),
+    (r"\b(?:spicy|hot|teekha)\b", lambda m: {"min_spice": SPICY}),
+    (r"\b(\w+(?:[ -]nut)?)[ -]free\b", lambda m: {"avoid": (m[1],)}),
+    (r"\b(?:no|without)[ -](tree[ -]nuts?|\w+)\b", lambda m: {"avoid": (m[1],)}),
+    (r"\bjain\b", lambda m: {"diet": "jain"}),
+    (r"\bnon[ -]?veg(?:etarian)?\b", lambda m: {}),
+    (r"\b(?:pure[ -])?(?:veg|vegetarian)\b(?! \w)", lambda m: {"veg_only": True}),
+    (r"\bvegetarian\b", lambda m: {"veg_only": True}),
+]
+
+
 def understand(f: Filters) -> Filters:
-    """Turn "spicy" typed inside the query into a real filter."""
-    if f.query and re.search(r"\b(spicy|hot|teekha)\b", f.query, re.I):
-        f = replace(f, query=re.sub(r"\b(spicy|hot|teekha)\b", "", f.query, flags=re.I).strip() or None)
-        if f.min_spice is None and f.max_spice is None:
-            f = replace(f, min_spice=SPICY)
-    return f
+    """Move describing words out of the query and into real filters. Filters that were given always win."""
+    query = f.query or ""
+    for pattern, meaning in _DESCRIBES:
+        if found := re.search(pattern, query, re.I):
+            change = meaning(found)
+            if "avoid" in change and not safety.parse_allergies(change["avoid"])[0]:
+                continue  # "without onion" is not about an allergen we know
+            query = re.sub(pattern, " ", query, flags=re.I)
+            if (f.min_spice, f.max_spice) != (None, None):
+                change = {k: v for k, v in change.items() if k not in ("min_spice", "max_spice")}
+            f = replace(f, **change)
+    return replace(f, query=" ".join(query.split()) if _words(query) else None)
 
 
 def search(db: Session, address: Address, f: Filters, rules: safety.Rules) -> tuple[list[Match], int]:
     """Safe matches, best first, and how many matches were left out because they are not safe."""
-    f = understand(f)
     found = [m for m in city_dishes(db, address) if matches(m, f)]
     safe = [m for m in found if not safety.problems(m.dish, rules)]
     return rank(safe, f), len(found) - len(safe)
@@ -111,7 +134,6 @@ def closest(db: Session, address: Address, f: Filters, rules: safety.Rules) -> l
 
     Bends one condition at a time, and never diet or allergies: those are not preferences.
     """
-    f = understand(f)
     safe = [m for m in city_dishes(db, address) if not safety.problems(m.dish, rules)]
     options: list[tuple[Match, str]] = []
 
@@ -139,7 +161,7 @@ def closest(db: Session, address: Address, f: Filters, rules: safety.Rules) -> l
             # The last word names the dish, so for "chicken biryani" a Veg Biryani is closer than Kung Pao Chicken.
             return sum(place for place, w in enumerate(words, 1) if w in m.dish.name.lower())
 
-        bend({"query": None}, lambda m: -likeness(m), lambda m: f"it is {m.dish.name}, not {f.query}")
+        bend({"query": None, "cuisine": None}, lambda m: -likeness(m), lambda m: f"it is {m.dish.name}, not {f.query}")
         if options and not likeness(options[-1][0]):
             options.pop()  # nothing alike: fall through to the same kind of kitchen
     if not options and (f.query or f.cuisine):

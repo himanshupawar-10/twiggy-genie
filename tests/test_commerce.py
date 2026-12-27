@@ -114,5 +114,5 @@ def test_orders_are_private(db):
 
 def test_spicy_in_the_query_becomes_a_filter(db):
     address = cart.default_address(db, make_user(db))
-    found, _ = catalog.search(db, address, Filters(query="spicy"), ANYTHING)
+    found, _ = catalog.search(db, address, catalog.understand(Filters(query="spicy")), ANYTHING)
     assert found and all(m.dish.spice_level >= 3 for m in found)

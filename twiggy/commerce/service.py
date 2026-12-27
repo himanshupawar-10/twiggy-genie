@@ -220,9 +220,10 @@ def search(user_id: str, filters: Filters, *, avoid: list[str] = (), diet: str |
     with transaction() as db:
         user = _user(db, user_id)
         address = carts.default_address(db, user)
-        allergens, other = safety.parse_allergies(avoid)
+        filters = catalog.understand(filters)
+        allergens, other = safety.parse_allergies([*avoid, *filters.avoid])
         rules = carts.rules_for(user, carts.get_cart(db, user)).plus(
-            diets=[safety.parse_diet(diet)] if diet else [], allergens=allergens, other_allergies=other)
+            diets=[safety.parse_diet(d) for d in (diet, filters.diet) if d], allergens=allergens, other_allergies=other)
         found, hidden = catalog.search(db, address, filters, rules)
 
         by_restaurant: dict[str, list[Match]] = {}
@@ -234,8 +235,11 @@ def search(user_id: str, filters: Filters, *, avoid: list[str] = (), diet: str |
             notes += [f"{r.name} is closed right now." for r in closed if filters.query.lower() in r.name.lower()]
         near = [] if found else catalog.closest(db, address, filters, rules)
         if not found:
-            notes.append(f"Nothing safe in {address.city} matches all of this. Say so plainly and offer an alternative; "
-                         "do not order something different without asking.")
+            if hidden:
+                notes.append(f"{hidden} dishes match, but none is safe for this user.")
+            elif filters.query:
+                notes.append(f"No dish or restaurant in {address.city} matches {filters.query!r} with these filters.")
+            notes.append("Tell the user plainly, and offer a closest dish. Do not order it without asking.")
         return SearchResult(
             restaurants=[RestaurantMatch(**_restaurant(ms[0].restaurant, ms[0].km), matching_dish_count=len(ms),
                                          matching_dishes=[DishView(**_dish(m.dish, m.eta_minutes)) for m in ms[:3]])
