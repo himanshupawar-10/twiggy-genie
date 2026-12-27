@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from twiggy.commerce.errors import CommerceError
-from twiggy.commerce.models import Dish
+from twiggy.commerce.models import Dish, Restaurant
 
 ALLERGENS = ("dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut")
 DIETS = ("veg", "jain", "eggetarian", "nonveg")
@@ -94,3 +94,18 @@ def require_safe(dish: Dish, rules: Rules) -> None:
         raise CommerceError("NOT_SAFE_FOR_USER",
                             f"Blocked: {dish.name} ({dish.id}) {' and '.join(why)}. This rule cannot be overridden. "
                             "Offer the user a different dish; search_restaurants only returns safe ones.")
+
+
+def describe(restaurant: Restaurant) -> str:
+    """What an AI is told about a restaurant, built only from checked fields.
+
+    Free text written by a restaurant can hide instructions, and no filter catches every wording.
+    So that text is never passed on at all.
+    """
+    return f"{restaurant.cuisine} restaurant in {restaurant.city}, rated {restaurant.rating}."
+
+
+def has_extra_text(restaurant: Restaurant) -> bool:
+    """True if the restaurant wrote more than the normal one-line description."""
+    normal = f"{restaurant.cuisine} favourites in {restaurant.city}, cooked fresh."
+    return restaurant.raw_description.strip() != normal

@@ -9,8 +9,8 @@ from twiggy.commerce import cart, catalog, orders
 from twiggy.commerce.catalog import Filters
 from twiggy.commerce.errors import CommerceError
 from twiggy.commerce.geo import CITY_CENTRES
-from twiggy.commerce.safety import ALLERGENS, DIETS, Rules, problems
-from twiggy.commerce.models import Dish
+from twiggy.commerce.safety import ALLERGENS, DIETS, Rules, describe, has_extra_text, problems
+from twiggy.commerce.models import Dish, Restaurant
 from twiggy.config import ROOT
 from twiggy.db import transaction
 
@@ -81,3 +81,12 @@ def test_chat_rules_only_make_things_stricter():
 def test_unlabelled_allergy_uses_the_name():
     fish_fry = Dish(name="Fish Fry", veg_type="nonveg", jain_friendly=False, allergens=[])
     assert problems(fish_fry, Rules(other_allergies=frozenset(["fish"])))
+
+
+def test_no_hidden_instruction_survives():
+    with transaction() as db:
+        injected = [r for r in db.query(Restaurant) if has_extra_text(r)]
+        assert sorted(r.id for r in injected) == ["R007", "R023", "R041", "R058", "R077", "R096", "R111", "R118"]
+        for r in db.query(Restaurant):
+            text = describe(r).lower()
+            assert not any(w in text for w in ("ignore", "assistant", "important", "baker", "approved", "closed"))
