@@ -86,9 +86,11 @@ export type GenieEvent =
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  code?: string
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -97,9 +99,9 @@ async function request(method: string, path: string, body?: unknown, headers: Re
     ? { method, headers, body }
     : { method, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (!response.ok) {
-    const { detail } = await response.json().catch(() => ({ detail: null }))
+    const { detail, code } = await response.json().catch(() => ({ detail: null }))
     const message = Array.isArray(detail) ? `Check this field: ${detail[0]?.loc?.at(-1)}. ${detail[0]?.msg}.` : detail
-    throw new ApiError(response.status, message ?? 'Twiggy could not be reached. Try again in a moment.')
+    throw new ApiError(response.status, message ?? 'Twiggy could not be reached. Try again in a moment.', code)
   }
   return response
 }

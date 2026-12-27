@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type Order, type Status } from './api'
+import { Button } from './Button'
 
 const STAGES: [Status, string][] = [
   ['PLACED', 'Placed'],
@@ -59,10 +60,10 @@ export default function OrderCard({ order, onChange, onAgain }: {
       <div className="order-foot">
         <span>{order.order_id}</span>
         {left > 0 && order.status !== 'CANCELLED' && (
-          <button className="undo" onClick={cancel}>Cancel order ({left}s left)</button>
+          <Button className="undo" onPress={cancel}>Cancel order ({left}s left)</Button>
         )}
         {(order.status === 'DELIVERED' || order.status === 'CANCELLED') && (
-          <button className="secondary" onClick={again}>Order again</button>
+          <Button className="secondary" onPress={again}>Order again</Button>
         )}
       </div>
       {problem && <p className="problem" role="alert">{problem}</p>}

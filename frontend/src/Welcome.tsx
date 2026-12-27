@@ -74,7 +74,7 @@ export default function Welcome({ onSignedIn, connecting }: { onSignedIn: () => 
           </>
         )}
         {problem && <p className="problem" role="alert">{problem}</p>}
-        <button className="primary" disabled={busy}>{mode === 'signup' ? 'Create account' : 'Log in'}</button>
+        <button className="primary" disabled={busy} aria-busy={busy}>{mode === 'signup' ? 'Create account' : 'Log in'}</button>
         <button type="button" className="link" onClick={() => setMode(mode === 'signup' ? 'login' : 'signup')}>
           {mode === 'signup' ? 'I already have an account' : 'Create a new account'}
         </button>

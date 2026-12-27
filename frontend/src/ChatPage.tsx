@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react'
 import { api, sendMessage, type Cart, type Chat, type Entry, type GenieEvent, type Me, type Order, type Preview, type Spoken, type Status } from './api'
-import Conversation from './Conversation'
+import { Button, CopyButton } from './Button'
+import Conversation, { ORDER_AGAIN } from './Conversation'
 import type { Group } from './GroupPage'
 import { NEWS } from './orderNews'
 import Ticket from './Ticket'
+import { withWanted } from './ticketLines'
+import { useQuantities } from './useQuantities'
 import { useVoice, type Language } from './useVoice'
 
 const TIME_TO_FIX = 2_500 // after speaking, before the words are sent
@@ -16,7 +19,12 @@ const EMPTY: Cart = { restaurant_name: null, items: [], total: 0, eta_minutes: n
 export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: string; onOpened: () => void }) {
   const [chat, setChat] = useState<Chat>()
   const [entries, setEntries] = useState<Entry[]>([])
-  const [cart, setCart] = useState<Cart>(EMPTY)
+  const [saved, setCart] = useState<Cart>(EMPTY)
+  const quantities = useQuantities<Cart>((line, quantity) => {
+    const [dishId, friend] = line.split('/')
+    return api('PUT', `/cart/items/${dishId}`, { quantity, for_person: friend || null })
+  }, setCart, (error) => setProblem(error.message))
+  const cart = withWanted(saved, quantities.wanted)
   const [orders, setOrders] = useState<Record<string, Order>>({})
   const [working, setWorking] = useState(false)
   const [ideas, setIdeas] = useState<string[]>([])
@@ -79,6 +87,7 @@ export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: 
     if (event.type === 'order') {
       const order: Order = event.order
       const before = known.current[order.order_id]
+      if (!before) setInvite(undefined) // a new order ends the link for friends
       known.current[order.order_id] = order.status
       setOrders((all) => ({ ...all, [order.order_id]: order }))
       const news = NEWS[order.status]
@@ -167,6 +176,7 @@ export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: 
   }
 
   function changeOrder(order: Order) {
+    if (!known.current[order.order_id]) setInvite(undefined)
     known.current[order.order_id] = order.status
     setOrders((all) => ({ ...all, [order.order_id]: order }))
   }
@@ -186,19 +196,21 @@ export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: 
     setHeard(undefined)
     setDraft('')
     setProblem('')
+    if (text === ORDER_AGAIN) setInvite(undefined) // the old order replaced the ticket friends were adding to
     setEntries((all) => [...all, { id: localId(), kind: 'user', text: text.trim() }])
     const first = !working
     if (first) setWorking(true)
     const stop = reading.current.signal
-    let saved = false
+    let received = false
     const onSaved = () => {
-      if (!saved) saving.current--
-      saved = true
+      if (!received) saving.current--
+      received = true
     }
     sent.current++
     saving.current++
     streaming.current++
     try {
+      await quantities.settled() // Genie must see the ticket as it is on the page
       await sendMessage(chat.chat_id, text.trim(), how, onSaved, onEvent, stop)
     } catch (error) {
       if (!stop.aborted) setProblem((error as Error).message)
@@ -227,6 +239,7 @@ export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: 
 
   async function clearTicket() {
     try {
+      await quantities.settled()
       setCart(await api<Cart>('DELETE', '/cart'))
       setInvite(undefined)
     } catch (error) {
@@ -234,20 +247,14 @@ export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: 
     }
   }
 
-  async function changeQuantity(dishId: string, quantity: number) {
-    try {
-      setCart(await api<Cart>('PUT', `/cart/items/${dishId}`, { quantity }))
-    } catch (error) {
-      setProblem((error as Error).message)
-    }
-  }
-
+  // Moving to another restaurant ends the link.
+  const invited = invite?.restaurant_name === cart.restaurant_name ? invite : undefined
   const count = cart.items.reduce((sum, item) => sum + item.quantity, 0)
   return (
     <main className="chat-page">
       <section className="chat" aria-label="Chat with Genie">
         {entries.length > 0 && !working && (
-          <div className="chat-top"><button className="link" onClick={startNew}>New chat</button></div>
+          <div className="chat-top"><Button className="link" onPress={startNew}>New chat</Button></div>
         )}
         <Conversation entries={entries} orders={orders} cart={cart} working={working} onSay={say} onOrderChange={changeOrder}
           empty={
@@ -291,15 +298,15 @@ export default function ChatPage({ me, opening, onOpened }: { me: Me; opening?: 
           {count ? `Your ticket: ${count} ${count === 1 ? 'item' : 'items'}, ₹${cart.total}` : 'Your ticket is empty'}
         </button>
         <div className="cart-body">
-          <Ticket cart={cart} onQuantity={changeQuantity} />
-          {cart.items.length > 0 && <button className="link" onClick={clearTicket}>Clear the ticket</button>}
+          <Ticket cart={cart} onQuantity={quantities.change} />
+          {cart.items.length > 0 && <Button className="link" onPress={clearTicket}>Clear the ticket</Button>}
           <p className="deliver">Delivering to {me.address.label}: {me.address.line}, {me.address.city}</p>
-          {cart.items.length > 0 && !invite && <button className="link" onClick={inviteFriends}>Order with friends</button>}
-          {invite && cart.items.length > 0 && (
+          {cart.items.length > 0 && !invited && <Button className="link" onPress={inviteFriends}>Order with friends</Button>}
+          {invited && cart.items.length > 0 && (
             <div className="invite">
               <p>Send this link. Friends add their own dishes to your ticket, and only you can place the order.</p>
-              <code>{invite.link}</code>
-              <button className="secondary" onClick={() => navigator.clipboard.writeText(invite.link)}>Copy link</button>
+              <code>{invited.link}</code>
+              <CopyButton text={invited.link}>Copy link</CopyButton>
             </div>
           )}
         </div>

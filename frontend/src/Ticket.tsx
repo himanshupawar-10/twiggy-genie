@@ -1,4 +1,5 @@
 import type { Cart, VegType } from './api'
+import { lineKey } from './ticketLines'
 
 /** The square mark printed on every food packet in India. */
 export function VegMark({ type }: { type: VegType | null }) {
@@ -9,7 +10,7 @@ export function VegMark({ type }: { type: VegType | null }) {
 /** The cart, drawn as the carbon copy a kitchen gets. Buttons appear only when it can be changed. */
 export default function Ticket({ cart, onQuantity }: {
   cart: Cart
-  onQuantity?: (dishId: string, quantity: number) => void
+  onQuantity?: (line: string, quantity: number) => void
 }) {
   if (!cart.items.length) {
     return (
@@ -23,14 +24,14 @@ export default function Ticket({ cart, onQuantity }: {
       <h3>{cart.restaurant_name}</h3>
       <ul className="lines">
         {cart.items.map((item) => (
-          <li key={`${item.dish_id}-${item.for_person}`}>
+          <li key={lineKey(item)}>
             <VegMark type={item.veg_type} />
             <span className="dish">{item.name}{item.for_person && <small>for {item.for_person}</small>}</span>
             {onQuantity ? (
               <span className="stepper">
-                <button aria-label={`One less ${item.name}`} onClick={() => onQuantity(item.dish_id, item.quantity - 1)}>−</button>
+                <button aria-label={`One less ${item.name}${item.for_person ? ` for ${item.for_person}` : ''}`} onClick={() => onQuantity(lineKey(item), item.quantity - 1)}>−</button>
                 <span>{item.quantity}</span>
-                <button aria-label={`One more ${item.name}`} onClick={() => onQuantity(item.dish_id, item.quantity + 1)}>+</button>
+                <button aria-label={`One more ${item.name}${item.for_person ? ` for ${item.for_person}` : ''}`} onClick={() => onQuantity(lineKey(item), item.quantity + 1)}>+</button>
               </span>
             ) : <span className="times">× {item.quantity}</span>}
             <span className="amount">₹{item.line_total}</span>
