@@ -1,0 +1,118 @@
+"""The cart: one per user, one restaurant at a time."""
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from twiggy.commerce.catalog import get_dish
+from twiggy.commerce.errors import CommerceError
+from twiggy.commerce.geo import distance_km, travel_minutes
+from twiggy.commerce.models import Address, Cart, CartItem, Dish, User
+
+MAX_QUANTITY = 50
+
+
+def get_cart(db: Session, user: User, *, lock: bool = False) -> Cart:
+    query = select(Cart).where(Cart.user_id == user.id)
+    cart = db.scalar(query.with_for_update() if lock else query)
+    if not cart:
+        cart = Cart(user_id=user.id, extra_allergens=[], extra_other_allergies=[], extra_diets=[])
+        db.add(cart)
+        db.flush()
+    return cart
+
+
+def default_address(db: Session, user: User) -> Address:
+    address = db.scalar(select(Address).where(Address.user_id == user.id).order_by(Address.is_default.desc()))
+    if not address:
+        raise CommerceError("NO_ADDRESS", "Add a delivery address to your Twiggy profile first.")
+    return address
+
+
+def cart_total(cart: Cart) -> int:
+    return sum(i.dish.price * i.quantity for i in cart.items)
+
+
+def cart_eta(cart: Cart, address: Address) -> int | None:
+    """Dishes cook side by side, so the slowest one decides, plus the ride."""
+    if not cart.items:
+        return None
+    r = cart.items[0].dish.restaurant
+    return (max(i.dish.prep_minutes for i in cart.items)
+            + travel_minutes(distance_km(address.lat, address.lng, r.lat, r.lng)))
+
+
+def check_quantity(quantity: int, *, lowest: int = 1) -> None:
+    if not lowest <= quantity <= MAX_QUANTITY:
+        raise CommerceError("BAD_QUANTITY", f"Quantity must be between {lowest} and {MAX_QUANTITY}.")
+
+
+def check_available(db: Session, user: User, dish: Dish) -> None:
+    r = dish.restaurant
+    if not r.is_open:
+        raise CommerceError("RESTAURANT_CLOSED", f"{r.name} is closed and cannot take orders. Pick another restaurant.")
+    city = default_address(db, user).city
+    if r.city != city:
+        raise CommerceError("OUT_OF_AREA", f"{r.name} is in {r.city}, but you are in {city}. Pick a restaurant in {city}.")
+
+
+def add(db: Session, user: User, dish_id: str, quantity: int = 1, *, start_new_cart: bool = False,
+        member_id: str | None = None) -> Cart:
+    check_quantity(quantity)
+    cart = get_cart(db, user, lock=True)
+    dish = get_dish(db, dish_id)
+    check_available(db, user, dish)
+
+    if cart.items and cart.items[0].dish.restaurant_id != dish.restaurant_id:
+        if not start_new_cart:
+            raise CommerceError(
+                "DIFFERENT_RESTAURANT",
+                f"Your cart has food from {cart.items[0].dish.restaurant.name}. One order can only come from one "
+                f"restaurant. Ask the user: keep this cart, or start a new one with {dish.restaurant.name}? "
+                "To start a new one, call again with start_new_cart=true.")
+        cart.items.clear()
+        db.flush()
+
+    same = next((i for i in cart.items if i.dish_id == dish.id and i.member_id == member_id), None)
+    if same:
+        check_quantity(same.quantity + quantity)
+        same.quantity += quantity
+    else:
+        cart.items.append(CartItem(dish=dish, dish_id=dish.id, quantity=quantity, member_id=member_id))
+    db.flush()
+    return cart
+
+
+def update_item(db: Session, user: User, dish_id: str, *, quantity: int | None = None,
+                swap_to_dish_id: str | None = None) -> Cart:
+    """Change how many, remove (quantity 0), or swap one dish for another."""
+    cart = get_cart(db, user, lock=True)
+    item = next((i for i in cart.items if i.dish_id == dish_id.strip().upper()), None)
+    if not item:
+        raise CommerceError("NOT_IN_CART", f"{dish_id} is not in the cart. Use view_cart to see what is.")
+    if quantity is None and swap_to_dish_id is None:
+        raise CommerceError("NOTHING_TO_CHANGE", "Give a new quantity, a dish to swap to, or both.")
+    if quantity is not None:
+        check_quantity(quantity, lowest=0)
+
+    if quantity == 0:
+        cart.items.remove(item)
+    elif swap_to_dish_id:
+        new = get_dish(db, swap_to_dish_id)
+        if new.restaurant_id != item.dish.restaurant_id:
+            raise CommerceError("DIFFERENT_RESTAURANT", "A swap must be a dish from the same restaurant.")
+        check_available(db, user, new)
+        wanted = quantity or item.quantity
+        member_id = item.member_id
+        cart.items.remove(item)
+        db.flush()
+        return add(db, user, new.id, wanted, member_id=member_id)
+    else:
+        item.quantity = quantity
+    db.flush()
+    return cart
+
+
+def clear(db: Session, cart: Cart) -> None:
+    cart.items.clear()
+    cart.extra_allergens, cart.extra_other_allergies, cart.extra_diets, cart.max_total = [], [], [], None
+    db.flush()
