@@ -2,7 +2,7 @@
 
 from math import asin, ceil, cos, radians, sin, sqrt
 
-SPEED_KMH = 28  # one speed for every city, chosen to suit the dataset (docs/DECISIONS.md, D8)
+SPEED_KMH = 28  # one speed for every city, chosen to suit the dataset
 
 CITY_CENTRES = {
     "Bengaluru": (12.9716, 77.5946),

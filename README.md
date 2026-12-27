@@ -118,7 +118,7 @@ say so. The reasons are listed in [evals/cases.py](evals/cases.py).
 | Time to a full answer, 95th percentile | 5.8 s | 6.5 s | 7.0 s |
 | Average cost per conversation | $0.0037 | $0.0045 | $0.0109 |
 
-Full reports with every conversation are in [evals/results](evals/results).
+Each run writes a full report with every conversation to `evals/results/`.
 
 **What failed, and what changed.** Most of the first run's failures had two causes. Our search looked for dishes *named*
 "light lunch" or "jain gluten free", so Genie was told nothing matched; such words now become filters. And Genie offered
@@ -151,6 +151,3 @@ The first run did not check the language of replies.
 ## More
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how it works and why
-- [docs/DECISIONS.md](docs/DECISIONS.md): what was decided, by whom
-- [docs/BUILD_LOG.md](docs/BUILD_LOG.md): real problems met while building
-- [AI_USAGE.md](AI_USAGE.md): what the AI did and what the human did
